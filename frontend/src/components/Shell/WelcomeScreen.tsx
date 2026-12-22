@@ -1,91 +1,58 @@
-import { useRef, useState, type DragEvent } from 'react'
-import type { StemJob } from '../../stores/stemJobStore'
+import { useRef, useState } from 'react'
+import { importAsStems, importFiles, newProject, openProjectData } from '../../actions'
+import { STYLES, buildStyle } from '../../lib/starters'
+import { Button } from '../ui/Button'
+import { StemJobs } from './StemJobs'
 
-interface WelcomeScreenProps {
-  jobs: StemJob[]
-  onFilesSelected: (files: File[]) => void
-}
-
-const STATUS_LABEL: Record<StemJob['status'], string> = {
-  uploading: 'Uploading…',
-  queued: 'Queued…',
-  processing: 'Separating into vocals, drums, bass and other…',
-  done: 'Done',
-  error: 'Error',
-}
-
-/**
- * First run is a single decision: bring in a song. Everything else (mastering chain, export,
- * projects) stays out of the way until there's audio to work on.
- */
-export function WelcomeScreen({ jobs, onFilesSelected }: WelcomeScreenProps) {
-  const inputRef = useRef<HTMLInputElement>(null)
+/** First run: bring music in, start from a style, or open an empty project. */
+export function WelcomeScreen({ onProjects }: { onProjects: () => void }) {
+  const files = useRef<HTMLInputElement>(null)
+  const song = useRef<HTMLInputElement>(null)
   const [isDragging, setIsDragging] = useState(false)
-  const busy = jobs.some((j) => j.status !== 'error')
-
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault()
-    setIsDragging(false)
-    const files = Array.from(event.dataTransfer.files)
-    if (files.length) onFilesSelected(files)
-  }
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-8 px-6">
-      <div className="text-center">
-        <h1 className="text-2xl font-semibold tracking-tight text-[var(--text)]">Master your track</h1>
-        <p className="mt-1.5 text-[13px] text-[var(--text-dim)]">
-          Drop a song and it's split into vocals, drums, bass and other — ready to edit and master.
-        </p>
+    <div
+      className="flex h-full flex-col items-center gap-7 overflow-y-auto px-6 py-10"
+      onDragOver={(e) => {
+        e.preventDefault()
+        setIsDragging(true)
+      }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setIsDragging(false)
+        void importFiles(Array.from(e.dataTransfer.files))
+      }}
+    >
+      <div className="mt-auto text-center">
+        <h1 className="text-3xl font-semibold tracking-tight">MyDAW</h1>
+        <p className="mt-1.5 text-[13px] text-[var(--text-dim)]">Make a track from scratch, or bring one in to edit and master.</p>
       </div>
 
-      <div
-        onDragOver={(e) => {
-          e.preventDefault()
-          setIsDragging(true)
-        }}
-        onDragLeave={() => setIsDragging(false)}
-        onDrop={handleDrop}
-        onClick={() => inputRef.current?.click()}
-        className={`flex w-full max-w-xl cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-8 py-14 transition-colors ${
-          isDragging
-            ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-            : 'border-[var(--border-strong)] bg-[var(--bg-panel)] hover:border-[var(--accent)]/50 hover:bg-[var(--bg-raised)]'
-        }`}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          multiple
-          accept="audio/mpeg,audio/wav,audio/x-wav,audio/mp3"
-          className="hidden"
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? [])
-            if (files.length) onFilesSelected(files)
-            e.target.value = ''
-          }}
-        />
-        <span className="text-[15px] font-medium text-[var(--text)]">Drop an audio file</span>
-        <span className="text-xs text-[var(--text-faint)]">or click to browse · MP3 or WAV</span>
+      <div className={`flex w-full max-w-2xl flex-col items-center gap-4 rounded-xl border-2 border-dashed px-8 py-9 transition-colors ${isDragging ? 'border-[var(--accent)] bg-[var(--accent-soft)]' : 'border-[var(--border-strong)] bg-[var(--bg-panel)]'}`}>
+        <span className="text-[15px] font-medium">Drop audio, MIDI or a .zip of loops</span>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button variant="primary" onClick={newProject}>Empty project</Button>
+          <Button onClick={() => files.current?.click()}>Import audio or MIDI…</Button>
+          <Button onClick={() => song.current?.click()} title="Vocals, drums, bass and other. Needs the separation service running.">Split a song into stems…</Button>
+          <Button variant="ghost" onClick={onProjects}>Open saved…</Button>
+        </div>
+        <input ref={files} type="file" multiple accept="audio/*,.mid,.midi,.zip" className="hidden" onChange={(e) => { void importFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+        <input ref={song} type="file" multiple accept="audio/*" className="hidden" onChange={(e) => { void importAsStems(Array.from(e.target.files ?? [])); e.target.value = '' }} />
       </div>
 
-      {busy && (
-        <div className="flex w-full max-w-xl flex-col gap-2">
-          {jobs.map((job) => (
-            <div
-              key={job.id}
-              className="flex items-center justify-between gap-4 rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] px-4 py-3"
-            >
-              <span className="truncate text-xs text-[var(--text)]">{job.fileName}</span>
-              <span
-                className={`shrink-0 text-[11px] ${job.status === 'error' ? 'text-[var(--danger)]' : 'text-[var(--text-dim)]'}`}
-              >
-                {job.status === 'error' && job.error ? job.error : STATUS_LABEL[job.status]}
-              </span>
-            </div>
+      <div className="w-full max-w-2xl">
+        <h2 className="mb-2 text-xs font-semibold text-[var(--text-dim)]">Start from a techno style</h2>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {STYLES.map((style) => (
+            <button key={style.name} type="button" onClick={() => openProjectData(buildStyle(style))} className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-3 text-left hover:border-[var(--accent)] hover:bg-[var(--bg-raised)]">
+              <span className="block text-[13px] font-medium">{style.name}</span>
+              <span className="mt-1 block text-[11px] leading-snug text-[var(--text-dim)]">{style.hint}</span>
+            </button>
           ))}
         </div>
-      )}
+      </div>
+      <div className="mb-auto w-full max-w-2xl"><StemJobs /></div>
     </div>
   )
 }

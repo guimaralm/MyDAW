@@ -1,7 +1,9 @@
-import { applyClipEnvelope } from './AudioEngine'
-import { bufferCache } from './bufferCache'
-import { createMasterChain } from './masterChain'
-import type { Clip, Track } from '../types/project'
+import { clipEnd } from '../lib/clipOps'
+import type { ProjectData } from '../types/project'
+import { MixGraph } from './graph'
+import { createMasterChain, loadWorklets } from './masterChain'
+import { applyAutomation, scheduleArrangement } from './sequencer'
+import { warpCache } from './warpCache'
 
 export interface RenderMasteringSettings {
   eqLowDb: number
@@ -13,70 +15,110 @@ export interface RenderMasteringSettings {
   masterGainDb: number
 }
 
+export interface RenderOptions {
+  /** Timeline seconds; defaults to the whole song. */
+  from?: number
+  to?: number
+  /** Render only this track (through its own effects and sends), without the mastering chain. */
+  soloTrackId?: string
+  /** End exactly at `to` instead of letting reverb and release tails ring out. */
+  cutTail?: boolean
+  /** Skip the mastering chain (stems, bouncing a track in place). */
+  dry?: boolean
+}
+
+const SAMPLE_RATE = 44100
+const AUTOMATION_STEP = 0.02
+const WINDOW = 2
+const WINDOW_LEAD = 0.25
+
 /**
- * Renders the full arrangement (tracks + clips + mastering chain) offline, as fast as
- * possible rather than in realtime, mirroring the exact graph used for live playback so
- * the export matches what was heard.
+ * Renders the arrangement offline, as fast as possible rather than in realtime, through the
+ * same graph and sequencer as live playback so the export matches what was heard.
  */
 export async function renderMix(
-  tracks: Track[],
-  clips: Clip[],
+  project: ProjectData,
   mastering: RenderMasteringSettings,
+  options: RenderOptions = {},
 ): Promise<AudioBuffer> {
-  const duration = clips.reduce((max, c) => Math.max(max, c.timelineStart + c.duration), 0)
-  if (duration <= 0) throw new Error('No hay nada para exportar')
+  const solo = options.soloTrackId
+  const p: ProjectData = solo
+    ? { ...project, tracks: project.tracks.map((t) => ({ ...t, soloed: t.id === solo, muted: t.id === solo ? false : t.muted })) }
+    : project
+  const from = options.from ?? 0
+  const to = options.to ?? p.clips.reduce((max, c) => Math.max(max, clipEnd(c)), 0)
+  const duration = to - from
+  if (duration <= 0) throw new Error('There is nothing in the arrangement to export')
 
-  const sampleRate = 44100
-  // Small trailing margin so the limiter's lookahead delay and compressor release tail
-  // aren't cut off at the very end of the render.
-  const tailSeconds = 0.2
+  await warpCache.ensure(p.clips)
+
+  // Effects and instruments ring on after the last clip; plain audio only needs a safety margin
+  // for the limiter's lookahead.
+  const rings = p.masterDevices.length > 0 || p.tracks.some((t) => t.devices.length > 0 || t.instrument)
+  const tail = options.cutTail ? 0 : rings ? 6 : 0.2
   const ctx = new OfflineAudioContext({
     numberOfChannels: 2,
-    length: Math.ceil((duration + tailSeconds) * sampleRate),
-    sampleRate,
+    length: Math.ceil((duration + tail) * SAMPLE_RATE),
+    sampleRate: SAMPLE_RATE,
   })
 
-  const chain = await createMasterChain(ctx)
-  // Pre-chain master trim, mirroring the live masterGain node.
-  const masterGain = ctx.createGain()
-  masterGain.gain.value = Math.pow(10, (mastering.masterGainDb ?? 0) / 20)
-  masterGain.connect(chain.input)
-  chain.eqLow.gain.value = mastering.eqLowDb
-  chain.eqMid.gain.value = mastering.eqMidDb
-  chain.eqHigh.gain.value = mastering.eqHighDb
-  chain.compressor.threshold.value = mastering.compressorThreshold
-  chain.compressor.ratio.value = mastering.compressorRatio
-  chain.limiter.port.postMessage({ ceilingDb: mastering.limiterCeilingDb })
-
-  // Mirror the live mute/solo/pan logic so the export matches what was heard.
-  const anySolo = tracks.some((t) => t.soloed)
-  const trackGains = new Map<string, GainNode>()
-  for (const track of tracks) {
-    const silenced = track.muted || (anySolo && !track.soloed)
-    const gainNode = ctx.createGain()
-    gainNode.gain.value = silenced ? 0 : track.volume
-    const panner = ctx.createStereoPanner()
-    panner.pan.value = track.pan ?? 0
-    gainNode.connect(panner).connect(masterGain)
-    trackGains.set(track.id, gainNode)
+  let destination: AudioNode = ctx.destination
+  if (solo || options.dry) await loadWorklets(ctx)
+  else {
+    const chain = await createMasterChain(ctx)
+    const masterGain = ctx.createGain()
+    masterGain.gain.value = Math.pow(10, (mastering.masterGainDb ?? 0) / 20)
+    masterGain.connect(chain.input)
+    chain.eqLow.gain.value = mastering.eqLowDb
+    chain.eqMid.gain.value = mastering.eqMidDb
+    chain.eqHigh.gain.value = mastering.eqHighDb
+    chain.compressor.threshold.value = mastering.compressorThreshold
+    chain.compressor.ratio.value = mastering.compressorRatio
+    chain.limiter.port.postMessage({ ceilingDb: mastering.limiterCeilingDb })
+    destination = masterGain
   }
 
-  for (const clip of clips) {
-    if (clip.muted) continue
-    const buffer = bufferCache.get(clip.bufferId)
-    const trackGain = trackGains.get(clip.trackId)
-    if (!buffer || !trackGain) continue
-
-    const clipGain = ctx.createGain()
-    clipGain.connect(trackGain)
-    const peakGain = Math.pow(10, (clip.gainDb ?? 0) / 20)
-    applyClipEnvelope(clipGain.gain, clip.timelineStart, 0, clip.duration, clip, peakGain)
-
-    const source = ctx.createBufferSource()
-    source.buffer = buffer
-    source.connect(clipGain)
-    source.start(clip.timelineStart, clip.bufferOffset, clip.duration)
+  const graph = new MixGraph(ctx, destination)
+  graph.sync(p, 0)
+  applyAutomation(graph, p, from, 0)
+  if (p.automation.length) {
+    for (let t = AUTOMATION_STEP; t < duration; t += AUTOMATION_STEP) applyAutomation(graph, p, from + t, t)
+  }
+  // Skipping silent tracks saves most of the work when exporting stems one by one.
+  const anySolo = p.tracks.some((t) => t.soloed)
+  const silent = new Set(p.tracks.filter((t) => t.muted || (anySolo && !t.soloed)).map((t) => t.id))
+  const keys = new Set(p.tracks.flatMap((t) => t.devices).concat(p.masterDevices).map((d) => d.sidechainTrackId))
+  const schedule = (a: number, b: number) =>
+    scheduleArrangement(ctx, graph, p, from + a, from + b, a, {
+      fresh: a === 0,
+      skip: (id) => silent.has(id) && !keys.has(id),
+    })
+  // Every note costs CPU from the moment it exists, not from when it sounds, so a long song is
+  // fed in pieces. Where the browser can't pause a render (Firefox) it all goes in up front.
+  const canPause = typeof ctx.suspend === 'function'
+  const first = canPause ? Math.min(WINDOW, duration) : duration
+  schedule(0, first)
+  if (canPause) {
+    for (let a = first; a < duration; a += WINDOW) {
+      const b = Math.min(duration, a + WINDOW)
+      void ctx.suspend(a - WINDOW_LEAD).then(() => {
+        schedule(a, b)
+        return ctx.resume()
+      })
+    }
   }
 
-  return ctx.startRendering()
+  const rendered = await ctx.startRendering()
+  return options.cutTail || !rings ? rendered : trimSilence(rendered, duration)
+}
+
+/** Drop the inaudible end of the tail, never cutting into the arrangement itself. */
+function trimSilence(buffer: AudioBuffer, keepSeconds: number): AudioBuffer {
+  const channels = [buffer.getChannelData(0), buffer.getChannelData(1)]
+  const min = Math.ceil(keepSeconds * buffer.sampleRate)
+  let end = buffer.length
+  while (end > min && channels.every((c) => Math.abs(c[end - 1]) < 1e-4)) end--
+  const out = new AudioBuffer({ numberOfChannels: 2, length: Math.max(1, end), sampleRate: buffer.sampleRate })
+  channels.forEach((c, ch) => out.copyToChannel(c.subarray(0, end) as Float32Array<ArrayBuffer>, ch))
+  return out
 }

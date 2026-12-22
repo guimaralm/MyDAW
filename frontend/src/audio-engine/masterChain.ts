@@ -19,9 +19,24 @@ export interface MasterChain {
  * one of them at a time (see setChainBypass) so you can A/B the whole chain. The LUFS tap is
  * parallel and silent (gain 0) so it never affects the audible signal.
  */
+const loaded = new WeakMap<BaseAudioContext, Promise<void>>()
+
+/** Every custom processor must be registered before any node that uses it is created. */
+export function loadWorklets(ctx: BaseAudioContext): Promise<void> {
+  let promise = loaded.get(ctx)
+  if (!promise) {
+    promise = Promise.all(
+      ['limiter', 'lufs', 'fx'].map((n) =>
+        ctx.audioWorklet.addModule(`/worklets/${n}-processor${n === 'fx' ? 's' : ''}.js`),
+      ),
+    ).then(() => undefined)
+    loaded.set(ctx, promise)
+  }
+  return promise
+}
+
 export async function createMasterChain(ctx: BaseAudioContext): Promise<MasterChain> {
-  await ctx.audioWorklet.addModule('/worklets/limiter-processor.js')
-  await ctx.audioWorklet.addModule('/worklets/lufs-processor.js')
+  await loadWorklets(ctx)
 
   const input = ctx.createGain()
 
@@ -45,7 +60,13 @@ export async function createMasterChain(ctx: BaseAudioContext): Promise<MasterCh
   compressor.attack.value = 0.01
   compressor.release.value = 0.25
 
-  const limiter = new AudioWorkletNode(ctx, 'limiter-processor', { outputChannelCount: [2] })
+  const limiter = new AudioWorkletNode(ctx, 'limiter-processor', {
+    outputChannelCount: [2],
+    // Always stereo: the processor sizes its delay lines on the first block it sees, and a
+    // project with only instruments can start out mono.
+    channelCount: 2,
+    channelCountMode: 'explicit',
+  })
   const output = ctx.createGain()
 
   const lufsMeter = new AudioWorkletNode(ctx, 'lufs-processor')

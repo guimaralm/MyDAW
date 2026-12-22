@@ -1,81 +1,82 @@
 import { useEffect, useState } from 'react'
-import type { ProjectRecord } from '../../services/persistence'
+import { newProject, open, save } from '../../actions'
+import { deleteProject, listProjects, type ProjectRecord } from '../../services/persistence'
+import { toast, useUiStore } from '../../stores/uiStore'
+import { Dialog } from '../Shell/Dialog'
 import { Button } from '../ui/Button'
 
-interface ProjectPanelProps {
-  onSave: (name: string) => Promise<void>
-  onLoad: (id: string) => Promise<void>
-  onDelete: (id: string) => Promise<void>
-  listProjects: () => Promise<ProjectRecord[]>
-  disabled: boolean
-}
-
-export function ProjectPanel({ onSave, onLoad, onDelete, listProjects, disabled }: ProjectPanelProps) {
+export function ProjectPanel({ onClose }: { onClose: () => void }) {
+  const current = useUiStore((s) => s.project)
   const [name, setName] = useState('')
   const [projects, setProjects] = useState<ProjectRecord[]>([])
   const [busy, setBusy] = useState(false)
+  const refresh = () => void listProjects().then(setProjects)
+  useEffect(refresh, [])
 
-  async function refresh() {
-    setProjects(await listProjects())
-  }
-
-  useEffect(() => {
-    void refresh()
-  }, [])
-
-  async function handleSave() {
-    if (!name.trim()) return
+  async function run(job: () => Promise<unknown>) {
     setBusy(true)
     try {
-      await onSave(name.trim())
-      setName('')
-      await refresh()
+      await job()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), true)
     } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl">
-      <h2 className="text-sm font-semibold text-[var(--text)]">Projects</h2>
-      <div className="flex gap-2">
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') void handleSave()
+    <Dialog title="Projects" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (name.trim()) void run(async () => { await save(name.trim()); toast(`Saved "${name.trim()}"`); onClose() })
           }}
-          placeholder="Project name"
-          className="flex-1 rounded-md bg-[var(--bg-app)] px-2.5 py-1.5 text-xs text-[var(--text)] placeholder:text-[var(--text-faint)] focus:outline focus:outline-1 focus:outline-[var(--accent)]"
-        />
-        <Button variant="primary" size="md" disabled={disabled || busy || !name.trim()} onClick={handleSave}>
-          {busy ? 'Saving…' : 'Save'}
-        </Button>
-      </div>
-
-      {projects.length === 0 ? (
-        <p className="text-[11px] text-[var(--text-faint)]">No saved projects yet.</p>
-      ) : (
-        <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
-          {projects.map((p) => (
-            <li
-              key={p.id}
-              className="flex items-center justify-between gap-3 rounded-md bg-[var(--bg-raised)] px-2.5 py-1.5 text-xs"
-            >
-              <span className="truncate text-[var(--text)]">{p.name}</span>
-              <div className="flex shrink-0 items-center gap-1">
-                <Button variant="ghost" size="sm" onClick={() => onLoad(p.id)}>
-                  Open
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => onDelete(p.id).then(refresh)} title="Delete project">
+        >
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={current ? `Save "${current.name}" as…` : 'Name this project'}
+            aria-label="Project name"
+            className="min-w-0 flex-1 rounded-md bg-[var(--bg-app)] px-2.5 py-1.5 text-xs placeholder:text-[var(--text-faint)] focus:outline focus:outline-1 focus:outline-[var(--accent)]"
+          />
+          <Button variant="primary" type="submit" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</Button>
+        </form>
+        {projects.length === 0 ? (
+          <p className="text-[11px] text-[var(--text-faint)]">No saved projects yet. Projects are kept in this browser.</p>
+        ) : (
+          <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+            {projects.map((p) => (
+              <li key={p.id} className="flex items-center justify-between gap-3 rounded-md bg-[var(--bg-raised)] px-2.5 py-1.5 text-xs">
+                <span className="min-w-0 flex-1 truncate">{p.name}{p.id === current?.id && <span className="text-[var(--text-faint)]"> (open)</span>}</span>
+                <span className="text-[10px] text-[var(--text-faint)]">{new Date(p.savedAt).toLocaleDateString()}</span>
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => void run(async () => { await open(p.id); onClose() })}>Open</Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Delete ${p.name}`}
+                  title="Delete project"
+                  onClick={() => window.confirm(`Delete "${p.name}"? This can't be undone.`) && void run(async () => { await deleteProject(p.id); refresh() })}
+                >
                   ✕
                 </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Button
+          className="self-start"
+          onClick={() => {
+            if (!window.confirm('Start a new project? Unsaved changes to this one will be lost.')) return
+            newProject()
+            onClose()
+          }}
+        >
+          New project
+        </Button>
+      </div>
+    </Dialog>
   )
 }

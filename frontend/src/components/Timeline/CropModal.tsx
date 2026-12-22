@@ -1,61 +1,37 @@
 import { useEffect, useRef, useState } from 'react'
 import { bufferCache } from '../../audio-engine/bufferCache'
 import { computeCompositePeaks, normalizationScale } from '../../audio-engine/waveformPeaks'
-import type { Clip } from '../../types/project'
+import { play, seek, togglePlay } from '../../actions'
+import { audioEngine } from '../../audio-engine/AudioEngine'
+import { formatTime, parseTime } from '../../lib/music'
+import { useAnimationFrame } from '../../lib/useAnimationFrame'
+import { useProjectStore } from '../../stores/projectStore'
+import { useUiStore } from '../../stores/uiStore'
+import { Dialog } from '../Shell/Dialog'
+import { Button } from '../ui/Button'
 
 interface CropModalProps {
-  clips: Clip[]
-  duration: number
-  currentTime: number
-  isPlaying: boolean
-  onPlayFrom: (seconds: number) => void
-  onStop: () => void
-  onApply: (start: number, end: number) => void
   onClose: () => void
 }
 
 const WAVE_W = 720
 const WAVE_H = 140
 
-function format(seconds: number): string {
-  const m = Math.floor(seconds / 60)
-  const s = Math.floor(seconds % 60)
-  return `${m}:${s.toString().padStart(2, '0')}`
-}
-
-function parse(text: string): number | null {
-  const t = text.trim()
-  if (!t) return null
-  if (t.includes(':')) {
-    const [m, s] = t.split(':')
-    const mm = Number(m)
-    const ss = Number(s)
-    return Number.isNaN(mm) || Number.isNaN(ss) ? null : mm * 60 + ss
-  }
-  const n = Number(t)
-  return Number.isNaN(n) ? null : n
-}
-
-export function CropModal({
-  clips,
-  duration,
-  currentTime,
-  isPlaying,
-  onPlayFrom,
-  onStop,
-  onApply,
-  onClose,
-}: CropModalProps) {
+export function CropModal({ onClose }: CropModalProps) {
+  const clips = useProjectStore((s) => s.clips)
+  const isPlaying = useUiStore((s) => s.isPlaying)
+  const [duration] = useState(() => audioEngine.getDuration())
+  const playheadRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
   const [start, setStart] = useState(0)
   const [end, setEnd] = useState(duration)
-  const [startText, setStartText] = useState(format(0))
+  const [startText, setStartText] = useState(formatTime(0))
 
   const pps = WAVE_W / Math.max(0.001, duration)
 
   useEffect(() => {
-    setStartText(format(start))
+    setStartText(formatTime(start))
   }, [start])
 
   // Draw the whole-song composite waveform once.
@@ -101,102 +77,77 @@ export function CropModal({
   }
 
   function commitStartText() {
-    const parsed = parse(startText)
+    const parsed = parseTime(startText)
     if (parsed !== null) setStart(Math.max(0, Math.min(parsed, end - 0.05)))
-    else setStartText(format(start))
+    else setStartText(formatTime(start))
   }
 
   const startPx = start * pps
   const endPx = end * pps
-  const playheadPx = Math.max(0, Math.min(WAVE_W, currentTime * pps))
+  useAnimationFrame(() => {
+    const x = Math.max(0, Math.min(WAVE_W, audioEngine.getCurrentTime() * pps))
+    if (playheadRef.current) playheadRef.current.style.transform = `translateX(${x}px)`
+  })
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60" onPointerDown={onClose}>
-      <div
-        className="flex flex-col gap-4 rounded-lg border border-neutral-700 bg-neutral-900 p-5 shadow-2xl"
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-medium text-neutral-200">Recortar canción</h2>
-          <button type="button" onClick={onClose} className="text-neutral-500 hover:text-neutral-300">
-            ✕
-          </button>
-        </div>
-
+    <Dialog title="Crop song" onClose={onClose} width="max-w-[762px]">
+      <div className="flex flex-col gap-4">
         <div ref={trackRef} className="relative select-none" style={{ width: WAVE_W, height: WAVE_H }}>
-          <canvas ref={canvasRef} style={{ width: WAVE_W, height: WAVE_H, display: 'block' }} className="rounded bg-neutral-950" />
-
-          {/* Dim the cropped-out regions. */}
+          <canvas ref={canvasRef} style={{ width: WAVE_W, height: WAVE_H, display: 'block' }} className="rounded bg-[var(--bg-app)]" />
           <div className="pointer-events-none absolute top-0 h-full bg-black/60" style={{ left: 0, width: startPx }} />
           <div className="pointer-events-none absolute top-0 h-full bg-black/60" style={{ left: endPx, width: WAVE_W - endPx }} />
-
-          {/* Kept region outline. */}
-          <div
-            className="pointer-events-none absolute top-0 h-full border-x-2 border-purple-400"
-            style={{ left: startPx, width: endPx - startPx }}
-          />
-
-          {/* Start / end draggers. */}
-          <div
-            onPointerDown={(e) => beginHandleDrag(e, 'start')}
-            className="absolute top-0 h-full w-3 -translate-x-1/2 cursor-ew-resize"
-            style={{ left: startPx }}
-            title="Inicio"
-          >
-            <div className="mx-auto h-full w-1 bg-purple-400" />
-          </div>
-          <div
-            onPointerDown={(e) => beginHandleDrag(e, 'end')}
-            className="absolute top-0 h-full w-3 -translate-x-1/2 cursor-ew-resize"
-            style={{ left: endPx }}
-            title="Fin"
-          >
-            <div className="mx-auto h-full w-1 bg-purple-400" />
-          </div>
-
-          {/* Preview playhead. */}
-          <div className="pointer-events-none absolute top-0 h-full w-px bg-white" style={{ left: playheadPx }} />
+          {(['start', 'end'] as const).map((which) => (
+            <div
+              key={which}
+              onPointerDown={(e) => beginHandleDrag(e, which)}
+              className="absolute top-0 h-full w-3 -translate-x-1/2 cursor-ew-resize"
+              style={{ left: which === 'start' ? startPx : endPx }}
+              title={which === 'start' ? 'Start' : 'End'}
+            >
+              <div className="mx-auto h-full w-1 bg-[var(--accent)]" />
+            </div>
+          ))}
+          <div ref={playheadRef} className="pointer-events-none absolute left-0 top-0 h-full w-px bg-white" />
         </div>
-
-        <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-400">
-          <button
-            type="button"
-            onClick={() => (isPlaying ? onStop() : onPlayFrom(start))}
-            className="rounded bg-purple-600 px-3 py-1.5 font-medium text-white hover:bg-purple-500"
+        <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-dim)]">
+          <Button
+            onClick={() => {
+              if (isPlaying) togglePlay()
+              else {
+                seek(start)
+                play()
+              }
+            }}
           >
-            {isPlaying ? 'Detener' : '▶ Reproducir desde el inicio'}
-          </button>
-          <label className="flex items-center gap-1">
-            Inicio
+            {isPlaying ? 'Pause' : 'Play from the new start'}
+          </Button>
+          <label className="flex items-center gap-1.5">
+            Start
             <input
               value={startText}
               onChange={(e) => setStartText(e.target.value)}
               onBlur={commitStartText}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') commitStartText()
-              }}
-              className="w-16 rounded bg-neutral-800 px-1 py-0.5 text-center font-mono text-neutral-200"
-              title="Inicio (m:ss)"
+              onKeyDown={(e) => e.key === 'Enter' && commitStartText()}
+              className="tnum w-16 rounded-md bg-[var(--bg-app)] px-1.5 py-1 text-center text-[var(--text)] focus:outline focus:outline-1 focus:outline-[var(--accent)]"
+              title="Start (m:ss)"
             />
           </label>
-          <span className="font-mono text-neutral-500">
-            Fin {format(end)} · dura {format(end - start)}
-          </span>
-        </div>
-
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded bg-neutral-800 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-700">
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={() => onApply(start, end)}
-            className="rounded bg-purple-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-purple-500"
-          >
-            Aplicar recorte
-          </button>
+          <span className="tnum">End {formatTime(end)}, {formatTime(end - start)} long</span>
+          <div className="ml-auto flex gap-2">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                useProjectStore.getState().cropSong(start, end)
+                seek(0)
+                onClose()
+              }}
+            >
+              Crop
+            </Button>
+          </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   )
 }

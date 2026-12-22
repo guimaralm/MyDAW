@@ -1,58 +1,65 @@
-import { useEffect } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { setUi, useUiStore } from '../../stores/uiStore'
 
-export interface MenuItem {
-  label: string
-  onClick: () => void
-  danger?: boolean
-}
+const close = () => setUi({ menu: null })
 
-interface ContextMenuProps {
-  x: number
-  y: number
-  items: MenuItem[]
-  onClose: () => void
-}
+/** Floating menu, shared by everything with a right-click. Closes on outside click or Escape. */
+export function ContextMenu() {
+  const menu = useUiStore((s) => s.menu)
+  const ref = useRef<HTMLDivElement>(null)
+  const [position, setPosition] = useState({ left: 0, top: 0 })
 
-/** Lightweight floating context menu. Closes on outside click, Escape, or item selection. */
-export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+  // Keep it on screen when opened near an edge.
+  useLayoutEffect(() => {
+    if (!menu || !ref.current) return
+    const { offsetWidth: w, offsetHeight: h } = ref.current
+    setPosition({ left: Math.max(4, Math.min(menu.x, window.innerWidth - w - 8)), top: Math.max(4, Math.min(menu.y, window.innerHeight - h - 8)) })
+    ref.current.focus()
+  }, [menu])
+
   useEffect(() => {
-    function onDocDown() {
-      onClose()
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
-    }
-    // Defer the outside-click listener so the same click that opened the menu doesn't close it.
-    const id = window.setTimeout(() => {
-      window.addEventListener('pointerdown', onDocDown)
-      window.addEventListener('keydown', onKey)
-    }, 0)
+    if (!menu) return
+    const outside = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && close()
+    window.addEventListener('pointerdown', outside, true)
+    window.addEventListener('blur', close)
     return () => {
-      window.clearTimeout(id)
-      window.removeEventListener('pointerdown', onDocDown)
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('blur', close)
     }
-  }, [onClose])
+  }, [menu])
 
+  if (!menu) return null
   return (
     <div
-      className="fixed z-50 min-w-44 overflow-hidden rounded border border-neutral-700 bg-neutral-900 py-1 shadow-xl"
-      style={{ left: x, top: y }}
-      onPointerDown={(e) => e.stopPropagation()}
+      ref={ref}
+      role="menu"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        const items = [...ref.current!.querySelectorAll('button')]
+        const at = items.indexOf(document.activeElement as HTMLButtonElement)
+        if (e.key === 'Escape') close()
+        else if (e.key === 'ArrowDown') items[(at + 1) % items.length].focus()
+        else if (e.key === 'ArrowUp') items[(at - 1 + items.length) % items.length].focus()
+        else return
+        e.preventDefault()
+        e.stopPropagation()
+      }}
+      className="fixed z-[60] min-w-52 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-raised)] p-1 shadow-2xl outline-none"
+      style={position}
     >
-      {items.map((item, i) => (
+      {menu.items.map((item) => (
         <button
-          key={i}
+          key={item.label}
           type="button"
+          role="menuitem"
           onClick={() => {
+            close()
             item.onClick()
-            onClose()
           }}
-          className={`block w-full px-3 py-1.5 text-left text-xs hover:bg-neutral-800 ${
-            item.danger ? 'text-red-400' : 'text-neutral-200'
-          }`}
+          className={`flex w-full items-center justify-between gap-6 rounded-md px-2.5 py-1 text-left text-xs hover:bg-[var(--accent)] hover:text-white focus:bg-[var(--accent)] focus:text-white focus:outline-none ${item.danger ? 'text-[var(--danger)]' : ''}`}
         >
           {item.label}
+          {item.shortcut && <span className="text-[10px] opacity-60">{item.shortcut}</span>}
         </button>
       ))}
     </div>
