@@ -29,6 +29,19 @@ export function startCoalescedDrag(): void {
   window.addEventListener('pointercancel', end)
 }
 
+/** Everything `change` does to the project becomes a single undo step. `change` must be synchronous. */
+export function asOneUndo<T>(change: () => T): T {
+  if (coalescing) return change()
+  coalescing = true
+  coalescedThisSession = false
+  try {
+    return change()
+  } finally {
+    coalescing = false
+    coalescedThisSession = false
+  }
+}
+
 type DeviceOwner = string // a track id, or 'master'
 
 export interface ProjectState extends ProjectData {

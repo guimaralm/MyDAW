@@ -5,6 +5,7 @@ import { DetailPanel } from './components/Detail/DetailPanel'
 import { MasteringPanel } from './components/MasteringPanel/MasteringPanel'
 import { ProjectPanel } from './components/ProjectPanel/ProjectPanel'
 import { SessionView } from './components/Session/SessionView'
+import { AssistantDialog } from './components/Shell/AssistantDialog'
 import { ControlBar } from './components/Shell/ControlBar'
 import { ShortcutsDialog } from './components/Shell/ShortcutsDialog'
 import { StemJobs } from './components/Shell/StemJobs'
@@ -12,6 +13,7 @@ import { WelcomeScreen } from './components/Shell/WelcomeScreen'
 import { ArrangementView } from './components/Timeline/ArrangementView'
 import { ContextMenu } from './components/Timeline/ContextMenu'
 import { CropModal } from './components/Timeline/CropModal'
+import { restoreBridge } from './remote/bridge'
 import { useProjectStore } from './stores/projectStore'
 import { setUi, toast, useUiStore } from './stores/uiStore'
 import { useKeyboard } from './useKeyboard'
@@ -34,7 +36,7 @@ function Toast() {
 
 export default function App() {
   const [ready, setReady] = useState(false)
-  const [dialog, setDialog] = useState<'projects' | 'shortcuts' | 'crop' | null>(null)
+  const [dialog, setDialog] = useState<'projects' | 'shortcuts' | 'crop' | 'assistant' | null>(null)
   const { view, browserOpen, masteringOpen } = useUiStore()
   const isEmpty = useProjectStore((s) => !s.tracks.some((t) => t.kind !== 'return'))
   const openProjects = useCallback(() => setDialog('projects'), [])
@@ -44,7 +46,10 @@ export default function App() {
     const disconnect = connectEngine()
     restoreAutosave()
       .catch(() => toast("Couldn't reopen your last session", true))
-      .finally(() => setReady(true))
+      .finally(() => {
+        setReady(true)
+        restoreBridge()
+      })
     return disconnect
   }, [])
   useKeyboard(openProjects)
@@ -53,10 +58,10 @@ export default function App() {
   return (
     <div className="flex h-full flex-col" onContextMenu={(e) => e.preventDefault()}>
       {isEmpty ? (
-        <WelcomeScreen onProjects={openProjects} />
+        <WelcomeScreen onProjects={openProjects} onAssistant={() => setDialog('assistant')} />
       ) : (
         <>
-          <ControlBar onProjects={openProjects} onShortcuts={() => setDialog('shortcuts')} />
+          <ControlBar onProjects={openProjects} onShortcuts={() => setDialog('shortcuts')} onAssistant={() => setDialog('assistant')} />
           <div
             className="flex min-h-0 flex-1"
             // Files dropped outside a lane shouldn't make the browser navigate away from the project.
@@ -78,6 +83,7 @@ export default function App() {
       )}
       {dialog === 'projects' && <ProjectPanel onClose={close} />}
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={close} />}
+      {dialog === 'assistant' && <AssistantDialog onClose={close} />}
       {dialog === 'crop' && <CropModal onClose={close} />}
       <ContextMenu />
       <Toast />

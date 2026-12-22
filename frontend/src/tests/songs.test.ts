@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { automationTargets } from '../lib/automationTargets'
-import { EXAMPLE_SONGS, buildSong, pitchOf, readPattern } from '../lib/exampleSongs'
+import { EXAMPLE_SONGS, buildSong } from '../lib/exampleSongs'
+import { pitchOf, readPattern } from '../lib/pattern'
 import { SCALES } from '../lib/scales'
 
 it('reads note names the way Ableton writes them', () => {

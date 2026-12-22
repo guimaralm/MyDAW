@@ -84,7 +84,7 @@ class DeviceChain {
       if (!entry?.node.sidechain) continue
       const tap = d.sidechainTrackId ? tapOf(d.sidechainTrackId) : undefined
       if (tap === entry.key) continue
-      entry.key?.disconnect(entry.node.sidechain)
+      if (entry.key) unplug(entry.key, entry.node.sidechain)
       tap?.connect(entry.node.sidechain)
       entry.key = tap
       entry.node.setKeyed?.(!!tap)
@@ -93,11 +93,20 @@ class DeviceChain {
 
   dispose(): void {
     for (const { node, key } of this.nodes.values()) {
-      if (key && node.sidechain) key.disconnect(node.sidechain)
+      if (key && node.sidechain) unplug(key, node.sidechain)
       node.dispose()
     }
     this.input.disconnect()
     this.output.disconnect()
+  }
+}
+
+/** Disconnect one cable. If the source's track was removed first, the cable is already gone. */
+function unplug(from: AudioNode, to: AudioNode): void {
+  try {
+    from.disconnect(to)
+  } catch {
+    // InvalidAccessError: not connected, which is what we wanted.
   }
 }
 

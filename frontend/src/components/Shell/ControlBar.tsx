@@ -11,6 +11,7 @@ import { redo, undo, useProjectStore } from '../../stores/projectStore'
 import { setUi, toast, useUiStore } from '../../stores/uiStore'
 import { connectMidiInputs } from '../../useKeyboard'
 import { Button, ToolbarDivider } from '../ui/Button'
+import { AssistantButton } from './AssistantButton'
 import { NumberBox } from '../ui/NumberBox'
 import { Select } from '../ui/Select'
 
@@ -87,7 +88,7 @@ function useHistory() {
   return { past, future }
 }
 
-export function ControlBar({ onProjects, onShortcuts }: { onProjects: () => void; onShortcuts: () => void }) {
+export function ControlBar({ onProjects, onShortcuts, onAssistant }: { onProjects: () => void; onShortcuts: () => void; onAssistant: () => void }) {
   const { bpm, beatsPerBar, swing, scale, setBpm, edit } = useProjectStore()
   const ui = useUiStore()
   const pending = useWarpStore((s) => s.pending)
@@ -191,6 +192,7 @@ export function ControlBar({ onProjects, onShortcuts }: { onProjects: () => void
           onChange={(launchQuantize) => setUi({ launchQuantize })}
         />
         <div className="ml-auto flex items-center gap-1.5">
+          <AssistantButton onClick={onAssistant} />
           {pending > 0 && <span className="animate-pulse whitespace-nowrap text-[var(--warn)]">Warping {pending}…</span>}
           <Button size="sm" active={ui.typingKeyboard} onClick={() => setUi({ typingKeyboard: !ui.typingKeyboard })} title="Play notes with the letter keys (M). Z / X change octave.">
             Keys {ui.typingKeyboard ? `C${ui.octave}` : ''}

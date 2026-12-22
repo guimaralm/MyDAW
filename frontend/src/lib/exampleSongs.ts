@@ -1,13 +1,8 @@
 import { SYNTH_PRESETS, makeDevice } from '../audio-engine/devices/presets'
-import type { AutomationLane, Clip, Device, Note, ProjectData, SessionClip, Track } from '../types/project'
+import type { AutomationLane, Clip, Device, ProjectData, SessionClip, Track } from '../types/project'
 import { uid } from './clipOps'
+import { pitchName, pitchOf, readPattern, type Pattern } from './pattern'
 import { emptyProject, makeMidiClip, makeTrack } from './project'
-
-/**
- * Drum rows by pad, one character per sixteenth: "X" accent, "x" hit, "o" ghost, "." rest.
- * Pitched parts are text: "A2:4 .:2 C3+E3:8" is A2 for four sixteenths, a two-step rest, a chord.
- */
-type Pattern = string | Record<string, string>
 
 interface Part {
   name: string
@@ -47,57 +42,13 @@ export interface ExampleSong {
   sections: Section[]
 }
 
-const PAD: Record<string, number> = {
-  kick: 36, rim: 37, snare: 38, clap: 39, snare2: 40, tomLow: 41, hat: 42, perc: 43, pedal: 44, tomMid: 45,
-  open: 46, shaker: 47, tomHigh: 48, crash: 49, bell: 50, ride: 51,
-}
-const STEP_VELOCITY: Record<string, number> = { X: 1, x: 0.75, o: 0.4 }
-const SEMITONE: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }
-
-/** "F#2" → 54: C3 is 60. */
-export function pitchOf(name: string): number {
-  const m = /^([A-G])([#b]?)(-?\d)$/.exec(name)
-  if (!m) throw new Error(`Bad note "${name}"`)
-  return SEMITONE[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0) + (Number(m[3]) + 2) * 12
-}
-
-export function readPattern(pattern: Pattern, velocity = 0.8): { notes: Note[]; lengthBeats: number } {
-  if (typeof pattern !== 'string') {
-    const rows = Object.entries(pattern)
-    const steps = Math.max(...rows.map(([, row]) => row.length))
-    const notes = rows.flatMap(([pad, row]) =>
-      Array.from({ length: steps }, (_, i) => i).flatMap((i) => {
-        const v = STEP_VELOCITY[row[i % row.length]]
-        return v ? [{ id: uid(), pitch: PAD[pad], start: i / 4, length: 0.2, velocity: v }] : []
-      }),
-    )
-    return { notes, lengthBeats: steps / 4 }
-  }
-  let step = 0
-  const notes: Note[] = []
-  for (const token of pattern.trim().split(/\s+/)) {
-    const [what, length] = token.split(':')
-    const steps = Number(length)
-    if (!(steps > 0)) throw new Error(`Bad length in "${token}"`)
-    if (what !== '.') {
-      for (const name of what.split('+')) {
-        // A hair short, so a repeated note is struck again; a downbeat is a little stronger.
-        notes.push({ id: uid(), pitch: pitchOf(name), start: step / 4, length: steps / 4 - 0.02, velocity: velocity * (step % 4 === 0 ? 1.1 : 0.95) })
-      }
-    }
-    step += steps
-  }
-  return { notes, lengthBeats: step / 4 }
-}
-
 const synth = (preset: string, extra: Record<string, number> = {}): Device =>
   makeDevice('synth', { ...SYNTH_PRESETS.find((p) => p.name === preset)!.params, ...extra })
 const drums = (kit: number): Device => makeDevice('drums', { kit })
 /** The same rhythm over each bar's root note: "r:2" is the root, "u:2" the octave above, "f:2" the fifth. */
 const overRoots = (rhythm: string, roots: string[]): string =>
   roots.map((root) => rhythm.replace(/[ruf](?=:)/g, (k) => {
-    const pitch = pitchOf(root) + { r: 0, u: 12, f: 7 }[k as 'r' | 'u' | 'f']
-    return `${['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][pitch % 12]}${Math.floor(pitch / 12) - 2}`
+    return pitchName(pitchOf(root) + { r: 0, u: 12, f: 7 }[k as 'r' | 'u' | 'f'])
   })).join(' ')
 const overChords = (rhythm: string, chords: string[]): string =>
   chords.map((chord) => rhythm.replace(/c(?=:)/g, chord)).join(' ')

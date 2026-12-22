@@ -3,10 +3,11 @@ import { importAsStems, importFiles, newProject, openProjectData } from '../../a
 import { EXAMPLE_SONGS, buildSong } from '../../lib/exampleSongs'
 import { STYLES, buildStyle } from '../../lib/starters'
 import { Button } from '../ui/Button'
+import { AssistantButton } from './AssistantButton'
 import { StemJobs } from './StemJobs'
 
 /** First run: bring music in, start from a style, or open an empty project. */
-export function WelcomeScreen({ onProjects }: { onProjects: () => void }) {
+export function WelcomeScreen({ onProjects, onAssistant }: { onProjects: () => void; onAssistant: () => void }) {
   const files = useRef<HTMLInputElement>(null)
   const song = useRef<HTMLInputElement>(null)
   const [isDragging, setIsDragging] = useState(false)
@@ -37,6 +38,7 @@ export function WelcomeScreen({ onProjects }: { onProjects: () => void }) {
           <Button onClick={() => files.current?.click()}>Import audio or MIDI…</Button>
           <Button onClick={() => song.current?.click()} title="Vocals, drums, bass and other. Needs the separation service running.">Split a song into stems…</Button>
           <Button variant="ghost" onClick={onProjects}>Open saved…</Button>
+          <AssistantButton onClick={onAssistant} />
         </div>
         <input ref={files} type="file" multiple accept="audio/*,.mid,.midi,.zip" className="hidden" onChange={(e) => { void importFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
         <input ref={song} type="file" multiple accept="audio/*" className="hidden" onChange={(e) => { void importAsStems(Array.from(e.target.files ?? [])); e.target.value = '' }} />
