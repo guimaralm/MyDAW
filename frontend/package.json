@@ -11,13 +11,16 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "clsx": "^2.1.1",
     "idb": "^8.0.3",
     "immer": "^11.1.9",
+    "ioredis": "^5.4.1",
     "lamejs": "^1.2.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "wavesurfer.js": "^7.12.8",
+    "zod": "^4.6.7",
     "zundo": "^2.3.0",
     "zustand": "^5.0.14"
   },

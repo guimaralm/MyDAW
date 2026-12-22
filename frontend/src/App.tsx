@@ -14,6 +14,7 @@ import { ArrangementView } from './components/Timeline/ArrangementView'
 import { ContextMenu } from './components/Timeline/ContextMenu'
 import { CropModal } from './components/Timeline/CropModal'
 import { restoreBridge } from './remote/bridge'
+import { restoreRelay } from './remote/relay'
 import { useProjectStore } from './stores/projectStore'
 import { setUi, toast, useUiStore } from './stores/uiStore'
 import { useKeyboard } from './useKeyboard'
@@ -49,6 +50,7 @@ export default function App() {
       .finally(() => {
         setReady(true)
         restoreBridge()
+        restoreRelay()
       })
     return disconnect
   }, [])

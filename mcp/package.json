@@ -4,12 +4,17 @@
   "private": true,
   "type": "module",
   "description": "MCP server that lets a language model control MyDAW in your browser",
-  "bin": { "mydaw-mcp": "server.js" },
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=20" },
+  "bin": {
+    "mydaw-mcp": "server.js"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "ws": "^8.23.4",
-    "zod": "^4.6.7"
+    "ws": "^8.23.4"
   }
 }

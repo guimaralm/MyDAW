@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { TOOLS } from '../../../mcp/tools.js'
+import { TOOLS } from '../../api/_mcp/tools.js'
 import { COMMANDS, runCommand } from '../remote/commands'
 import { undo, useProjectStore } from '../stores/projectStore'
 

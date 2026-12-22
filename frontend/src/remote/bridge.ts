@@ -1,6 +1,5 @@
 import { create } from 'zustand'
-import { toast } from '../stores/uiStore'
-import { changesProject, runCommand } from './commands'
+import { runRemote } from './run'
 
 /** Where mcp/server.js listens on this computer. */
 export const BRIDGE_URL = 'ws://127.0.0.1:7420'
@@ -10,9 +9,8 @@ interface BridgeState {
   /** The user has allowed an assistant to control the project. */
   enabled: boolean
   status: 'off' | 'searching' | 'connected' | 'elsewhere' | 'blocked'
-  lastAction: string | null
 }
-export const useBridgeStore = create<BridgeState>(() => ({ enabled: false, status: 'off', lastAction: null }))
+export const useBridgeStore = create<BridgeState>(() => ({ enabled: false, status: 'off' }))
 
 let socket: WebSocket | null = null
 let retry = 0
@@ -34,25 +32,11 @@ function connect(): void {
   const ws = new WebSocket(BRIDGE_URL)
   socket = ws
   if (useBridgeStore.getState().status !== 'blocked') useBridgeStore.setState({ status: 'searching' })
-  // One command at a time: they build on each other, and an assistant may send several at once.
-  let queue = Promise.resolve()
   ws.onopen = () => useBridgeStore.setState({ status: 'connected' })
   ws.onmessage = (event) => {
     const { id, name, args } = JSON.parse(event.data as string) as { id: number; name: string; args: Record<string, unknown> }
-    queue = queue.then(async () => {
-      if (socket !== ws) return
-      let reply: object
-      try {
-        reply = { id, result: (await runCommand(name, args)) ?? 'Done.' }
-        if (changesProject(name)) {
-          const label = name.replace(/_/g, ' ')
-          useBridgeStore.setState({ lastAction: label })
-          toast(`Assistant: ${label}`)
-        }
-      } catch (e) {
-        reply = { id, error: e instanceof Error ? e.message : String(e) }
-      }
-      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(reply))
+    void runRemote(name, args, () => socket === ws).then((reply) => {
+      if (reply && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ id, ...reply }))
     })
   }
   ws.onclose = (event) => {

@@ -52,26 +52,33 @@ Projects are saved in this browser (IndexedDB), not on a server. Clearing the si
 
 ## Let an AI assistant play it
 
-`mcp/` is an [MCP](https://modelcontextprotocol.io) server. With it, Claude or any other MCP client can write parts, choose sounds, mix, arrange, measure the result and export, in the project you have open, while you watch. Its edits to the music undo with ⌘Z.
+Claude, ChatGPT or any other [MCP](https://modelcontextprotocol.io) client can write parts, choose sounds, mix, arrange, measure the result and export, in the project you have open, while you watch. Its edits to the music undo with ⌘Z.
 
-1. Run `npm install` here.
-2. Add the server to your client. In Claude Code:
+Open MyDAW, click **Assistant** and pick a way in:
 
-   ```sh
-   claude mcp add mydaw -- node /path/to/MyDAW/mcp/server.js
-   ```
+**From anywhere.** Turn it on, copy the private link and add it to your assistant as a custom connector (remote MCP server, no sign-in). In Claude Code:
 
-   Claude Desktop (Settings → Developer → Edit Config):
+```sh
+claude mcp add --transport http mydaw "<your link>"
+```
 
-   ```json
-   { "mcpServers": { "mydaw": { "command": "node", "args": ["/path/to/MyDAW/mcp/server.js"] } } }
-   ```
+Keep the MyDAW tab open while it works. Anyone with the link can control the open project, so treat it like a password; **New link** cancels the old one at once, and a link unused for 30 days expires.
 
-3. Open MyDAW in a browser on the same computer, click **Assistant**, then **Allow control**. On the published site, Chrome asks whether it may reach your local network or apps on this device: allow it, since that is where the server runs.
+**From this computer only.** Nothing goes through the internet, and the assistant can also import files from your disk. Run `npm install` here, then add the server to your client. In Claude Code:
+
+```sh
+claude mcp add mydaw -- node /path/to/MyDAW/mcp/server.js
+```
+
+Apps set up with a JSON file, such as Claude Desktop or Cursor:
+
+```json
+{ "mcpServers": { "mydaw": { "command": "node", "args": ["/path/to/MyDAW/mcp/server.js"] } } }
+```
+
+On the published site, Chrome asks whether it may reach your local network or apps on this device: allow it, since that is where the server runs. The server listens only on this computer (port 7420) and accepts only MyDAW's own pages; if you host MyDAW elsewhere, list its address in `MYDAW_ORIGINS`.
 
 Then ask for something: "write a 122 BPM deep house loop in F minor", "the bass is buried, fix the mix", "build a breakdown at bar 33".
-
-The server listens only on this computer (port 7420) and accepts only MyDAW's own pages. If you host MyDAW somewhere else, list its address in the `MYDAW_ORIGINS` environment variable. It runs one assistant and one MyDAW tab at a time.
 
 ## Development
 
@@ -87,3 +94,5 @@ Playback and export share one audio graph and one sequencer (`src/audio-engine`)
 ### Publishing
 
 Vercel builds `frontend/` on every push. Pushes to the project's production branch (Vercel → Settings → Environments → Production) go live; other branches get a preview.
+
+Remote control (`frontend/api/`) needs a Redis database: set `REDIS_URL` or `KV_URL`. Upstash's free plan is enough for personal use. Without one, everything else still works.
