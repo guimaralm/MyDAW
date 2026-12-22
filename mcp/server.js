@@ -66,7 +66,7 @@ async function send(name, args) {
   // The page looks for the server every few seconds, so give a fresh start a moment.
   for (let i = 0; i < 25 && !tab && !portTaken; i++) await new Promise((r) => setTimeout(r, 200))
   if (portTaken) throw new Error('Another assistant is already connected to MyDAW through its own copy of this server. Close that one first.')
-  if (!tab) throw new Error(`MyDAW isn't connected. Ask the user to open ${SITE} (or their local copy) on this computer, click "Assistant" and then "Allow control".`)
+  if (!tab) throw new Error(`MyDAW isn't connected. Ask the user to open ${SITE} (or their local copy) on this computer, click "Assistant" and turn on "From this computer only".`)
   const socket = tab
   const id = nextId++
   let timer
