@@ -6,6 +6,7 @@ const STATUS = {
   off: 'Off. Nothing outside this page can touch your project.',
   searching: 'Waiting for an assistant on this computer…',
   connected: 'Connected. Ask your assistant for something.',
+  blocked: 'Your browser is blocking it. Click the icon left of the address, allow access to apps on this device or the local network, then reload.',
   elsewhere: 'Another MyDAW tab has taken over the connection.',
 }
 const CODE = 'block select-text overflow-x-auto whitespace-pre rounded-md bg-[var(--bg-app)] p-2.5 font-mono text-[11px] leading-relaxed'

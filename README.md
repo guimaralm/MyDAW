@@ -65,7 +65,7 @@ Projects are saved in this browser (IndexedDB), not on a server. Clearing the si
    { "mcpServers": { "mydaw": { "command": "node", "args": ["/path/to/MyDAW/mcp/server.js"] } } }
    ```
 
-3. Open MyDAW in a browser on the same computer, click **Assistant**, then **Allow control**.
+3. Open MyDAW in a browser on the same computer, click **Assistant**, then **Allow control**. On the published site, Chrome asks whether it may reach your local network or apps on this device: allow it, since that is where the server runs.
 
 Then ask for something: "write a 122 BPM deep house loop in F minor", "the bass is buried, fix the mix", "build a breakdown at bar 33".
 

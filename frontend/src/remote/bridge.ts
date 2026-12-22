@@ -9,7 +9,7 @@ const REMEMBER = 'mydaw.assistant'
 interface BridgeState {
   /** The user has allowed an assistant to control the project. */
   enabled: boolean
-  status: 'off' | 'searching' | 'connected' | 'elsewhere'
+  status: 'off' | 'searching' | 'connected' | 'elsewhere' | 'blocked'
   lastAction: string | null
 }
 export const useBridgeStore = create<BridgeState>(() => ({ enabled: false, status: 'off', lastAction: null }))
@@ -17,11 +17,23 @@ export const useBridgeStore = create<BridgeState>(() => ({ enabled: false, statu
 let socket: WebSocket | null = null
 let retry = 0
 
+/** Chrome asks before a public site may talk to this computer, and fails silently if the answer was no. */
+async function isBlocked(): Promise<boolean> {
+  for (const name of ['loopback-network', 'local-network-access']) {
+    try {
+      return (await navigator.permissions.query({ name: name as PermissionName })).state === 'denied'
+    } catch {
+      // This browser doesn't know that name.
+    }
+  }
+  return false
+}
+
 function connect(): void {
   window.clearTimeout(retry)
   const ws = new WebSocket(BRIDGE_URL)
   socket = ws
-  useBridgeStore.setState({ status: 'searching' })
+  if (useBridgeStore.getState().status !== 'blocked') useBridgeStore.setState({ status: 'searching' })
   // One command at a time: they build on each other, and an assistant may send several at once.
   let queue = Promise.resolve()
   ws.onopen = () => useBridgeStore.setState({ status: 'connected' })
@@ -49,7 +61,9 @@ function connect(): void {
     // 4000: the server moved on to another MyDAW tab. Reconnecting would only steal it back.
     if (event.code === 4000) useBridgeStore.setState({ status: 'elsewhere', enabled: false })
     else {
-      useBridgeStore.setState({ status: 'searching' })
+      void isBlocked().then((blocked) => {
+        if (!socket && useBridgeStore.getState().enabled) useBridgeStore.setState({ status: blocked ? 'blocked' : 'searching' })
+      })
       retry = window.setTimeout(connect, 4000)
     }
   }
