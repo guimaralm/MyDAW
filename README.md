@@ -32,6 +32,7 @@ The frontend looks for it at `http://localhost:8000`. Set `VITE_API_BASE` at bui
 - **Instruments.** Analog (synth), Drum Rack (four synthesized kits, or your own samples) and Simpler (sampler).
 - **Effects.** EQ, compressor with sidechain, filter, saturator, echo, reverb, chorus, phaser, auto pan, bit crusher, utility and limiter, on tracks, returns and the master. Parameters can be automated.
 - **Audio.** Recording, tempo detection, warping to the project tempo, transpose, fades, cropping.
+- **Example songs.** Six finished tracks to take apart (bakalao, cumbia, deep house, dark electronics, lo-fi, drum & bass) and four techno starting points.
 - **Mastering.** EQ, compressor, limiter and LUFS metering.
 
 ## Importing and exporting

@@ -104,22 +104,22 @@ export function buildStyle(style: Style): ProjectData {
   const [reverb, echo] = base.tracks
   const kick = makeTrack('midi', 'Kick', {
     color: '#ff3a24',
-    volume: 0.85,
+    volume: 0.7,
     instrument: makeDevice('drums'),
     devices: [makeDevice('saturator', { drive: (style.drive / 100) * 14, out: -3 - (style.drive / 100) * 3 })],
   })
   const pump = (): Device => ({
-    ...makeDevice('compressor', { threshold: -14 - style.pump * 0.28, ratio: 10, attack: 0.001, release: 0.13, knee: 3 }),
+    ...makeDevice('compressor', { threshold: -9 - style.pump * 0.12, ratio: 4, attack: 0.001, release: 0.13, knee: 3 }),
     sidechainTrackId: kick.id,
   })
-  const drums = makeTrack('midi', 'Hats & Clap', { color: '#46b4d8', volume: 0.6, instrument: makeDevice('drums'), sends: { [reverb.id]: 0.12 } })
-  const perc = makeTrack('midi', 'Perc', { color: '#e8b34b', volume: 0.6, instrument: makeDevice('drums'), sends: { [reverb.id]: 0.14, [echo.id]: 0.25 } })
+  const drums = makeTrack('midi', 'Hats & Clap', { color: '#46b4d8', volume: 1.1, instrument: makeDevice('drums'), sends: { [reverb.id]: 0.12 } })
+  const perc = makeTrack('midi', 'Perc', { color: '#e8b34b', volume: 0.8, instrument: makeDevice('drums'), sends: { [reverb.id]: 0.14, [echo.id]: 0.25 } })
   const bass = makeTrack('midi', 'Bass', { color: '#ff7d42', volume: 0.8, instrument: synth('Rolling Bass', { sub: 0.7 }), devices: [pump()] })
   const acid = makeTrack('midi', 'Acid', {
     color: '#cdf53c', volume: 0.6, instrument: synth('Ácido de nave'),
     devices: [makeDevice('saturator', { drive: 10, out: -6 }), pump()], sends: { [echo.id]: 0.18 },
   })
-  const stab = makeTrack('midi', 'Stab', { color: '#f27fa8', volume: 0.6, instrument: synth('Stab de nave'), devices: [pump()], sends: { [echo.id]: 0.45, [reverb.id]: 0.3 } })
+  const stab = makeTrack('midi', 'Stab', { color: '#f27fa8', volume: 0.8, instrument: synth('Stab de nave'), devices: [pump()], sends: { [echo.id]: 0.45, [reverb.id]: 0.3 } })
 
   const home: Record<string, Track> = { kick, clap: drums, ch: drums, oh: drums, perc, bass, acid, stab }
   const parts = Object.keys(style.rows) as (keyof Style['rows'])[]

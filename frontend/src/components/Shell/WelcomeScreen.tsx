@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { importAsStems, importFiles, newProject, openProjectData } from '../../actions'
+import { EXAMPLE_SONGS, buildSong } from '../../lib/exampleSongs'
 import { STYLES, buildStyle } from '../../lib/starters'
 import { Button } from '../ui/Button'
 import { StemJobs } from './StemJobs'
@@ -39,6 +40,19 @@ export function WelcomeScreen({ onProjects }: { onProjects: () => void }) {
         </div>
         <input ref={files} type="file" multiple accept="audio/*,.mid,.midi,.zip" className="hidden" onChange={(e) => { void importFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
         <input ref={song} type="file" multiple accept="audio/*" className="hidden" onChange={(e) => { void importAsStems(Array.from(e.target.files ?? [])); e.target.value = '' }} />
+      </div>
+
+      <div className="w-full max-w-2xl">
+        <h2 className="mb-2 text-xs font-semibold text-[var(--text-dim)]">Open an example song</h2>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {EXAMPLE_SONGS.map((song) => (
+            <button key={song.name} type="button" onClick={() => openProjectData(buildSong(song))} className="rounded-lg border border-[var(--border)] bg-[var(--bg-panel)] p-3 text-left hover:border-[var(--accent)] hover:bg-[var(--bg-raised)]">
+              <span className="block text-[13px] font-medium">{song.name}</span>
+              <span className="block text-[11px] text-[var(--accent-hover)]">{song.genre}</span>
+              <span className="mt-1 block text-[11px] leading-snug text-[var(--text-dim)]">{song.hint}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="w-full max-w-2xl">

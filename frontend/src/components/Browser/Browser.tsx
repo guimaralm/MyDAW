@@ -4,6 +4,7 @@ import { EFFECT_DEFS, INSTRUMENT_DEFS } from '../../audio-engine/devices/params'
 import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../../audio-engine/devices/presets'
 import { placeDevice } from '../../lib/deviceActions'
 import { setDragDevice, type DragDevice } from '../../lib/drag'
+import { EXAMPLE_SONGS, buildSong } from '../../lib/exampleSongs'
 import { STYLES, buildStyle } from '../../lib/starters'
 import { useProjectStore } from '../../stores/projectStore'
 import { useUiStore } from '../../stores/uiStore'
@@ -82,21 +83,28 @@ export function Browser() {
         })}
         {!q && (
           <div>
-            <h3 className="px-3 py-1.5 text-[11px] font-semibold text-[var(--text-dim)]">Starter tracks</h3>
-            {STYLES.map((style) => (
-              <button
-                key={style.name}
-                type="button"
-                title={style.hint}
-                onClick={() => {
-                  const { clips, sessionClips } = useProjectStore.getState()
-                  if ((clips.length || sessionClips.length) && !window.confirm(`Replace the open project with "${style.name}"? Unsaved changes will be lost.`)) return
-                  openProjectData(buildStyle(style))
-                }}
-                className="block w-full truncate py-[3px] pl-7 pr-2 text-left text-xs hover:bg-[var(--bg-raised)]"
-              >
-                {style.name}
-              </button>
+            {[
+              { title: 'Example songs', items: EXAMPLE_SONGS.map((s) => ({ name: s.name, hint: `${s.genre}, ${s.hint}`, build: () => buildSong(s) })) },
+              { title: 'Techno styles', items: STYLES.map((s) => ({ name: s.name, hint: s.hint, build: () => buildStyle(s) })) },
+            ].map((group) => (
+              <div key={group.title}>
+                <h3 className="px-3 py-1.5 text-[11px] font-semibold text-[var(--text-dim)]">{group.title}</h3>
+                {group.items.map((item) => (
+                  <button
+                    key={item.name}
+                    type="button"
+                    title={item.hint}
+                    onClick={() => {
+                      const { clips, sessionClips } = useProjectStore.getState()
+                      if ((clips.length || sessionClips.length) && !window.confirm(`Replace the open project with "${item.name}"? Unsaved changes will be lost.`)) return
+                      openProjectData(item.build())
+                    }}
+                    className="block w-full truncate py-[3px] pl-7 pr-2 text-left text-xs hover:bg-[var(--bg-raised)]"
+                  >
+                    {item.name}
+                  </button>
+                ))}
+              </div>
             ))}
           </div>
         )}
