@@ -2,6 +2,8 @@
 
 A digital audio workstation that runs in the browser. Write with MIDI, jam with loops, record, arrange, mix, master and export. It can also split a finished song into stems, which is how it started: mastering Suno songs.
 
+**Use it now: https://mydaw-eta.vercel.app**
+
 ## Run it
 
 ```sh
@@ -81,3 +83,7 @@ npm run build
 ```
 
 Playback and export share one audio graph and one sequencer (`src/audio-engine`), so an export sounds like what you heard. Times on the timeline are in seconds; MIDI notes are in beats relative to their clip.
+
+### Publishing
+
+Vercel builds `frontend/` on every push. Pushes to the project's production branch (Vercel → Settings → Environments → Production) go live; other branches get a preview.
