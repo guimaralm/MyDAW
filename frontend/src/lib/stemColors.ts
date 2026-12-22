@@ -39,6 +39,9 @@ export function describeTrack(name: string): StemLabel {
   }
 }
 
+/** Offered in the track menu, and dealt out in turn to new tracks. */
+export const TRACK_COLORS = ['#46b4d8', '#ff7d42', '#7ee0a1', '#e8b34b', '#f27fa8', '#7aa2f7', '#cdf53c', '#c084fc', '#ff5a46', '#ffe3d2']
+
 export function trackColor(name: string): string {
   return describeTrack(name).color
 }

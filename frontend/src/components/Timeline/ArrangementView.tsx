@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   addAudioTrack, addMidiTrack, barSeconds, clipToSampler, clipToSession, copySelection, createMidiClip, deleteSelection,
-  duplicateSelection, enableWarp, importFiles, matchProjectTempo, seek, togglePlay,
+  duplicateSelection, enableWarp, importFiles, matchProjectTempo, seek, separateClip, togglePlay,
 } from '../../actions'
 import { audioEngine } from '../../audio-engine/AudioEngine'
 import { makeDevice } from '../../audio-engine/devices/presets'
@@ -53,9 +53,10 @@ function Ruler({ bpm, beatsPerBar, pps, viewLeft, viewRight }: { bpm: number; be
 export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
   const { tracks, clips, bpm, beatsPerBar } = useProjectStore()
   const { selectedClipId, selection, loop, snap: snapOn, grid, follow, automationOpen, isPlaying, isRecording } = useUiStore()
-  const [pps, setPps] = useState(24)
+  const [pps, setPps] = useState(48)
   const [view, setView] = useState({ left: 0, width: 1400 })
   const [dropAt, setDropAt] = useState<{ top: number; height: number; x: number } | null>(null)
+  const importRef = useRef<HTMLInputElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const playheadRef = useRef<HTMLDivElement>(null)
   const recordRef = useRef<HTMLDivElement>(null)
@@ -115,6 +116,13 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
     zoomAnchor.current = null
     measure()
   }, [pps])
+
+  // Open on the whole song. An empty project keeps a zoom that's comfortable for writing.
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    if (el && duration > 0) setPps(Math.max(MIN_PPS, Math.min(48, (el.clientWidth - HEADER_W - 40) / duration)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function zoomBy(factor: number) {
     const el = scrollRef.current
@@ -330,6 +338,7 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
           ? { label: 'Stop following project tempo', onClick: () => s.setWarp(clip.id, null) }
           : { label: 'Warp to project tempo', onClick: () => void enableWarp(clip.id) },
       )
+      items.push({ label: 'Split into stems', onClick: () => void separateClip(clip.id) })
       if (!inSelection) items.push({ label: 'Clip to sampler', onClick: () => clipToSampler(clip.id) })
     }
     items.push(
@@ -354,6 +363,18 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
         <Button size="sm" onClick={() => addMidiTrack(makeDevice('synth'))} title="New MIDI track with a synth">+ MIDI</Button>
         <Button size="sm" onClick={() => addMidiTrack(makeDevice('drums'))} title="New MIDI track with a drum rack">+ Drums</Button>
         <Button size="sm" onClick={addAudioTrack} title="New audio track">+ Audio</Button>
+        <Button size="sm" onClick={() => importRef.current?.click()} title="Bring in audio, MIDI or a .zip of loops. You can also drop files on a track.">Import…</Button>
+        <input
+          ref={importRef}
+          type="file"
+          multiple
+          accept="audio/*,.mid,.midi,.zip"
+          className="hidden"
+          onChange={(e) => {
+            void importFiles(Array.from(e.target.files ?? []))
+            e.target.value = ''
+          }}
+        />
         <ToolbarDivider />
         <Button size="sm" onClick={() => useProjectStore.getState().splitAllAt(audioEngine.getCurrentTime())} title="Split every track at the playhead (⌘E)">
           Cut at playhead
@@ -493,7 +514,7 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
           )}
           {/* Above clips, below the sticky lane headers. */}
           <div ref={playheadRef} data-testid="playhead" className="pointer-events-none absolute left-0 top-0 z-[31] w-px" style={{ height: RULER_H + contentHeight, clipPath: 'none' }}>
-            <div className="absolute left-0 h-full w-px bg-white/90" style={{ top: LOOP_H }} />
+            <div className="absolute bottom-0 left-0 w-px bg-white/90" style={{ top: LOOP_H }} />
             <div className="absolute -left-[5px] border-x-[5px] border-t-[7px] border-x-transparent border-t-white" style={{ top: LOOP_H }} />
           </div>
           {!tracks.some((t) => t.kind !== 'return') && (

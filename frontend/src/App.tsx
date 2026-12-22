@@ -7,6 +7,7 @@ import { ProjectPanel } from './components/ProjectPanel/ProjectPanel'
 import { SessionView } from './components/Session/SessionView'
 import { ControlBar } from './components/Shell/ControlBar'
 import { ShortcutsDialog } from './components/Shell/ShortcutsDialog'
+import { StemJobs } from './components/Shell/StemJobs'
 import { WelcomeScreen } from './components/Shell/WelcomeScreen'
 import { ArrangementView } from './components/Timeline/ArrangementView'
 import { ContextMenu } from './components/Timeline/ContextMenu'
@@ -72,6 +73,7 @@ export default function App() {
             </main>
             {masteringOpen && <MasteringPanel />}
           </div>
+          <div className="fixed bottom-4 right-4 z-40 w-96"><StemJobs /></div>
         </>
       )}
       {dialog === 'projects' && <ProjectPanel onClose={close} />}

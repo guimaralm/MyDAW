@@ -666,6 +666,15 @@ export async function importAsStems(files: File[]): Promise<void> {
   }
 }
 
+/** Send a clip's whole recording to the separation service. */
+export async function separateClip(clipId: string): Promise<void> {
+  const clip = findClip(clipId)
+  const buffer = clip && bufferCache.get(clip.bufferId)
+  if (!clip || !buffer) return
+  const name = `${(clip.name ?? 'song').replace(/[/\\]/g, '-')}.wav`
+  await importAsStems([new File([audioBufferToWavBlob(buffer)], name, { type: 'audio/wav' })])
+}
+
 /** Load a sample file into a sampler or a drum pad. */
 export async function loadSample(trackId: string, file: File, pad?: number): Promise<void> {
   const track = project().tracks.find((t) => t.id === trackId)

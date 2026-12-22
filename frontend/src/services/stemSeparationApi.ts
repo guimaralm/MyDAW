@@ -7,7 +7,7 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(`${API_BASE}${path}`, init)
   } catch {
-    throw new Error(`Can't reach the separation service at ${API_BASE}. Is the backend running?`)
+    throw new Error(`Can't reach the separation service at ${API_BASE}, so check the backend is running`)
   }
 }
 

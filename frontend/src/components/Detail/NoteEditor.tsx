@@ -40,7 +40,7 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
   const { grid, snap } = useUiStore()
   const midi = clip.midi!
   const [draft, setDraft] = useState<Note[] | null>(null)
-  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [picked, setSelected] = useState<Set<string>>(new Set())
   const [marquee, setMarquee] = useState<Rect | null>(null)
   const [zoom, setZoom] = useState(1)
   const [width, setWidth] = useState(900)
@@ -49,8 +49,10 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
   const lastLength = useRef(0.25)
 
   const notes = draft ?? midi.notes
+  // Undo can take selected notes away; forget those rather than act on nothing.
+  const selected = new Set(notes.filter((n) => picked.has(n.id)).map((n) => n.id))
   const ppb = Math.max(4, ((width - KEY_W - 12) / midi.lengthBeats) * zoom)
-  const step = grid === 0 ? Math.min(1, adaptiveGrid(ppb, beatsPerBar)) : grid < 0 ? beatsPerBar : grid
+  const step = grid === 0 ? Math.min(1, Math.max(0.25, adaptiveGrid(ppb, beatsPerBar))) : grid < 0 ? beatsPerBar : grid
   const contentWidth = midi.lengthBeats * ppb
   const rowsHeight = (TOP - BOTTOM + 1) * ROW_H
   const isDrums = track.instrument?.type === 'drums'
@@ -232,8 +234,9 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
       const copies = source.map((n) => ({ ...n, id: uid(), start: n.start + span })).filter((n) => n.start < midi.lengthBeats)
       commit([...midi.notes, ...copies])
       setSelected(new Set(copies.map((n) => n.id)))
-    } else if ((e.key === 'Backspace' || e.key === 'Delete') && mine) {
-      commit(midi.notes.filter((n) => !selected.has(n.id)))
+    } else if (e.key === 'Backspace' || e.key === 'Delete') {
+      // Handled even with no notes selected: falling through would delete the whole clip.
+      if (mine) commit(midi.notes.filter((n) => !selected.has(n.id)))
       setSelected(new Set())
     } else if (e.key === 'Escape' && mine) setSelected(new Set())
     else if (e.key === 'ArrowUp' && mine) patch((n) => ({ ...n, pitch: clamp(n.pitch + (e.shiftKey ? 12 : 1), 0, 127) }))
@@ -352,9 +355,11 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
               </span>
             ))}
           </div>
+          {/* A spacer, not a margin: a sticky box can't travel into its own margin. */}
+          <div style={{ height: rowsHeight }} />
           <div
             className="sticky bottom-0 z-20 cursor-ns-resize border-t border-[var(--border-strong)] bg-[var(--bg-panel)]"
-            style={{ height: VEL_H, marginTop: rowsHeight }}
+            style={{ height: VEL_H }}
             onPointerDown={dragVelocity}
             title="Velocity: drag the bars"
           >

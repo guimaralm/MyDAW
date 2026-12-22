@@ -172,5 +172,7 @@ export function buildStyle(style: Style): ProjectData {
     }),
   )
 
-  return { ...base, tracks: [...tracks, reverb, echo], clips, scenes, sessionClips, bpm: style.bpm, swing: style.swing }
+  // Brings the mix up to a club-ish level; the ceiling catches the kick.
+  const masterDevices = [makeDevice('limiter', { gain: 7 })]
+  return { ...base, masterDevices, tracks: [...tracks, reverb, echo], clips, scenes, sessionClips, bpm: style.bpm, swing: style.swing }
 }

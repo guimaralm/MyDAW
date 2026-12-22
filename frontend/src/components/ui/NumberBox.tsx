@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { trackPointer } from '../../lib/drag'
 import { startCoalescedDrag } from '../../stores/projectStore'
 
@@ -17,7 +17,13 @@ interface NumberBoxProps {
 
 /** A number you can drag up and down, or click and type over. */
 export function NumberBox({ value, min, max, step = 1, digits = 0, unit = '', title, className = '', onChange }: NumberBoxProps) {
+  const ref = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<string | null>(null)
+  const editing = draft !== null
+  // Before the next keystroke can arrive, so typing always replaces the whole number.
+  useLayoutEffect(() => {
+    if (editing) ref.current?.select()
+  }, [editing])
   const text = `${value.toFixed(digits)}${unit}`
   const clamp = (v: number) => Math.max(min, Math.min(max, Number(v.toFixed(Math.max(digits, 2)))))
 
@@ -28,12 +34,13 @@ export function NumberBox({ value, min, max, step = 1, digits = 0, unit = '', ti
   }
   return (
     <input
+      ref={ref}
       value={draft ?? text}
-      readOnly={draft === null}
+      readOnly={!editing}
       title={title}
       aria-label={title}
       onPointerDown={(e) => {
-        if (draft !== null || e.button !== 0) return
+        if (editing || e.button !== 0) return
         const startY = e.clientY
         let moved = false
         const el = e.currentTarget
@@ -45,15 +52,12 @@ export function NumberBox({ value, min, max, step = 1, digits = 0, unit = '', ti
           },
           () => {
             if (moved) el.blur()
-            else {
-              setDraft(value.toFixed(digits))
-              requestAnimationFrame(() => el.select())
-            }
+            else setDraft(value.toFixed(digits))
           },
         )
       }}
       onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => draft !== null && commit()}
+      onBlur={() => editing && commit()}
       onKeyDown={(e) => {
         e.stopPropagation()
         if (e.key === 'Enter') e.currentTarget.blur()

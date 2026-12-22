@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { bounceTrack } from '../../actions'
 import { automationTargets, faderToNorm, formatDb, normToFader } from '../../lib/automationTargets'
-import { describeTrack } from '../../lib/stemColors'
+import { TRACK_COLORS, describeTrack } from '../../lib/stemColors'
 import { projectData, startCoalescedDrag, useProjectStore } from '../../stores/projectStore'
 import { setUi, useUiStore, type MenuItem } from '../../stores/uiStore'
 import type { Track } from '../../types/project'
@@ -9,8 +9,6 @@ import { EditableText } from '../ui/EditableText'
 import { Meter } from '../ui/Meter'
 import { MiniButton } from '../ui/MiniButton'
 import { Select } from '../ui/Select'
-
-const COLORS = ['#ff5a46', '#ff7d42', '#e8b34b', '#cdf53c', '#7ee0a1', '#46b4d8', '#7aa2f7', '#c084fc', '#f27fa8', '#ffe3d2']
 
 export function trackMenu(track: Track): MenuItem[] {
   const s = useProjectStore.getState()
@@ -26,7 +24,7 @@ export function trackMenu(track: Track): MenuItem[] {
   }
   const color = track.color ?? describeTrack(track.name).color
   items.push(
-    { label: 'Next colour', onClick: () => s.updateTrack(track.id, { color: COLORS[(COLORS.indexOf(color) + 1) % COLORS.length] }) },
+    { label: 'Next colour', onClick: () => s.updateTrack(track.id, { color: TRACK_COLORS[(TRACK_COLORS.indexOf(color) + 1) % TRACK_COLORS.length] }) },
     { label: 'Delete track', onClick: () => s.removeTrack(track.id), danger: true },
   )
   return items

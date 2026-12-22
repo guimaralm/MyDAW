@@ -5,6 +5,7 @@ import {
   MIN_CLIP_DURATION, carve, clipEnd, mod, overlapsAny, retimeClip, sliceClip, splitAt, uid, warpClip,
 } from '../lib/clipOps'
 import { emptyProject, makeTrack } from '../lib/project'
+import { TRACK_COLORS } from '../lib/stemColors'
 import type { AutomationPoint, Clip, Device, Note, ProjectData, SessionClip, Track } from '../types/project'
 
 // Continuous controls (volume, pan, clip gain, fade handles) fire on every pointer move, so a
@@ -92,8 +93,9 @@ const sameData = (a: ProjectData, b: ProjectData): boolean =>
 
 /** Insert before the return tracks, which always sit at the bottom. */
 function insertTracks(tracks: Track[], added: Track[], afterId?: string): Track[] {
-  const at = afterId ? tracks.findIndex((t) => t.id === afterId) + 1 : tracks.findIndex((t) => t.kind === 'return')
-  const index = at <= 0 ? tracks.length : at
+  const after = afterId ? tracks.findIndex((t) => t.id === afterId) : -1
+  const firstReturn = tracks.findIndex((t) => t.kind === 'return')
+  const index = after >= 0 ? after + 1 : firstReturn >= 0 ? firstReturn : tracks.length
   return [...tracks.slice(0, index), ...added, ...tracks.slice(index)]
 }
 
@@ -141,7 +143,11 @@ export const useProjectStore = create<ProjectState>()(
         }),
 
       addTrack: (track, clips = [], afterTrackId) =>
-        set((s) => ({ tracks: insertTracks(s.tracks, [track], afterTrackId), clips: [...s.clips, ...clips] })),
+        set((s) => {
+          const count = s.tracks.filter((t) => t.kind !== 'return').length
+          const color = track.color ?? TRACK_COLORS[count % TRACK_COLORS.length]
+          return { tracks: insertTracks(s.tracks, [{ ...track, color }], afterTrackId), clips: [...s.clips, ...clips] }
+        }),
 
       updateTrack: (trackId, patch) =>
         set((s) => ({ tracks: s.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)) })),

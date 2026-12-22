@@ -27,7 +27,7 @@ export function Slider({
   unit = '',
   resetTo,
   precision = 1,
-  accent = 'var(--accent)',
+  accent = 'var(--slider)',
   onChange,
 }: SliderProps) {
   const detentPct = resetTo === undefined ? null : ((resetTo - min) / (max - min)) * 100

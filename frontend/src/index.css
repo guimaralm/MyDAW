@@ -24,6 +24,8 @@
 
   --accent: #a855f7;
   --accent-hover: #b571f8;
+  /* Lighter, so browsers draw a dark slider track behind it instead of a white one. */
+  --slider: #c084fc;
   --accent-soft: rgba(168, 85, 247, 0.15);
   --danger: #f0616d;
   --warn: #f5a623;
@@ -39,7 +41,14 @@ body {
   color: var(--text);
   font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Inter', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
   overflow: hidden; /* the app is a fixed-height shell; scrolling lives inside panes */
+}
+
+input, textarea, [role='alert'] {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 /* Numeric readouts (time, dB, LUFS) must not jitter as they update. */

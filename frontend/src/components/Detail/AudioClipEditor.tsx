@@ -3,6 +3,7 @@ import { clipToSampler, enableWarp, matchProjectTempo } from '../../actions'
 import { bufferCache } from '../../audio-engine/bufferCache'
 import type { ParamDef } from '../../audio-engine/devices/params'
 import { guessLoopBpm } from '../../lib/music'
+import { trackColor } from '../../lib/stemColors'
 import { useProjectStore } from '../../stores/projectStore'
 import type { Clip, SessionClip, Track } from '../../types/project'
 import { Button } from '../ui/Button'
@@ -70,7 +71,7 @@ export function AudioClipEditor({ clip, track }: { clip: Clip; track: Track }) {
         </div>
       </div>
       <div ref={boxRef} className="relative min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--bg-app)]">
-        <ClipCanvas clip={clip} bpm={bpm} color={track.color ?? '#46b4d8'} pps={size.width / clip.duration} height={size.height} viewLeft={0} viewRight={size.width} />
+        <ClipCanvas clip={clip} bpm={bpm} color={track.color ?? trackColor(track.name)} pps={size.width / clip.duration} height={size.height} viewLeft={0} viewRight={size.width} />
         {!buffer && <p className="grid h-full place-items-center text-xs text-[var(--danger)]">The audio for this clip is missing</p>}
       </div>
     </div>

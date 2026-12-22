@@ -153,7 +153,7 @@ function Fader({ value, onChange, meterId, label }: { value: number; onChange: (
         onChange={(e) => onChange(normToFader(Number(e.target.value)))}
         onDoubleClick={() => onChange(1)}
         className="h-full w-5"
-        style={{ writingMode: 'vertical-lr', direction: 'rtl', accentColor: 'var(--accent)' }}
+        style={{ writingMode: 'vertical-lr', direction: 'rtl', accentColor: 'var(--slider)' }}
       />
       <Meter trackId={meterId} vertical className="h-full w-2.5" />
     </div>
