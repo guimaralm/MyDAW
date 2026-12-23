@@ -50,7 +50,7 @@ A `.zip` exported from the Pajarracum game brings its song into the arrangement 
 
 Projects are saved in this browser (IndexedDB), not on a server. Clearing the site's data deletes them.
 
-New to it? **Take the tutorial** on the first screen (or under **?**) walks you through your first loop, on the real controls.
+New to it? **Learn step by step** on the first screen (or **Learn** at the top) has 15 tutorials on the real controls: beats, chords, sound design, automation, arrangement, playing live, recording, audio editing, balance, EQ, compression, sidechain, reverb and mastering a finished song.
 
 ## Let an AI assistant play it
 

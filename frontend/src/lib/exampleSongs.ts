@@ -42,15 +42,15 @@ export interface ExampleSong {
   sections: Section[]
 }
 
-const synth = (preset: string, extra: Record<string, number> = {}): Device =>
+export const synth = (preset: string, extra: Record<string, number> = {}): Device =>
   makeDevice('synth', { ...SYNTH_PRESETS.find((p) => p.name === preset)!.params, ...extra })
-const drums = (kit: number): Device => makeDevice('drums', { kit })
+export const drums = (kit: number): Device => makeDevice('drums', { kit })
 /** The same rhythm over each bar's root note: "r:2" is the root, "u:2" the octave above, "f:2" the fifth. */
-const overRoots = (rhythm: string, roots: string[]): string =>
+export const overRoots = (rhythm: string, roots: string[]): string =>
   roots.map((root) => rhythm.replace(/[ruf](?=:)/g, (k) => {
     return pitchName(pitchOf(root) + { r: 0, u: 12, f: 7 }[k as 'r' | 'u' | 'f'])
   })).join(' ')
-const overChords = (rhythm: string, chords: string[]): string =>
+export const overChords = (rhythm: string, chords: string[]): string =>
   chords.map((chord) => rhythm.replace(/c(?=:)/g, chord)).join(' ')
 
 export const EXAMPLE_SONGS: ExampleSong[] = [

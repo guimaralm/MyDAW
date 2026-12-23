@@ -2,13 +2,12 @@ import { useRef, useState } from 'react'
 import { importAsStems, importFiles, newProject, openProjectData } from '../../actions'
 import { EXAMPLE_SONGS, buildSong } from '../../lib/exampleSongs'
 import { STYLES, buildStyle } from '../../lib/starters'
-import { startTutorial } from '../../tutorial/store'
 import { Button } from '../ui/Button'
 import { AssistantButton } from './AssistantButton'
 import { StemJobs } from './StemJobs'
 
 /** First run: bring music in, start from a style, or open an empty project. */
-export function WelcomeScreen({ onProjects, onAssistant }: { onProjects: () => void; onAssistant: () => void }) {
+export function WelcomeScreen({ onProjects, onAssistant, onLearn }: { onProjects: () => void; onAssistant: () => void; onLearn: () => void }) {
   const files = useRef<HTMLInputElement>(null)
   const song = useRef<HTMLInputElement>(null)
   const [isDragging, setIsDragging] = useState(false)
@@ -36,7 +35,7 @@ export function WelcomeScreen({ onProjects, onAssistant }: { onProjects: () => v
         <span className="text-[15px] font-medium">Drop audio, MIDI or a .zip of loops</span>
         <div className="flex flex-wrap justify-center gap-2">
           <Button variant="primary" onClick={newProject}>Empty project</Button>
-          <Button onClick={startTutorial} title="Make your first loop, step by step">Take the tutorial</Button>
+          <Button onClick={onLearn} title="Tutorials for everything, from a first beat to a finished master">Learn step by step</Button>
           <Button onClick={() => files.current?.click()}>Import audio or MIDI…</Button>
           <Button onClick={() => song.current?.click()} title="Vocals, drums, bass and other. Needs the separation service running.">Split a song into stems…</Button>
           <Button variant="ghost" onClick={onProjects}>Open saved…</Button>

@@ -20,6 +20,8 @@ interface UiState {
   detail: 'clip' | 'devices' | null
   browserOpen: boolean
   masteringOpen: boolean
+  /** Hearing the mix without the mastering chain, to compare. */
+  masteringBypassed: boolean
   /** A track id, or 'master'. */
   selectedTrackId: string | null
   selectedClipId: string | null
@@ -54,6 +56,7 @@ export const useUiStore = create<UiState>(() => ({
   detail: null,
   browserOpen: true,
   masteringOpen: false,
+  masteringBypassed: false,
   selectedTrackId: null,
   selectedClipId: null,
   selection: null,

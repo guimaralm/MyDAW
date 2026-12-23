@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { audioEngine, type LufsReading } from '../../audio-engine/AudioEngine'
 import { useMasteringStore } from '../../stores/masteringStore'
+import { setUi, useUiStore } from '../../stores/uiStore'
 import { Button } from '../ui/Button'
 import { ReductionMeter, Slider } from '../ui/Slider'
 
@@ -17,7 +18,7 @@ function formatLufs(value: number): string {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-2 border-b border-[var(--border)] px-3 py-3 last:border-0">
+    <section data-section={title} className="flex flex-col gap-2 border-b border-[var(--border)] px-3 py-3 last:border-0">
       <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">{title}</h3>
       <div className="flex flex-col gap-1.5">{children}</div>
     </section>
@@ -44,7 +45,7 @@ function LoudnessReadout({ label, value, highlight }: { label: string; value: nu
 
 export function MasteringPanel() {
   const props = useMasteringStore()
-  const [bypassed, setBypassed] = useState(false)
+  const bypassed = useUiStore((s) => s.masteringBypassed)
   const [lufs, setLufs] = useState<LufsReading>({ momentaryLufs: -Infinity, shortTermLufs: -Infinity, integratedLufs: -Infinity })
   const [reduction, setReduction] = useState({ compressor: 0, limiter: 0 })
 
@@ -56,8 +57,10 @@ export function MasteringPanel() {
       window.clearInterval(timer)
       // The switch is only visible here, so closing the panel mustn't leave it on.
       audioEngine.setChainBypass(false)
+      setUi({ masteringBypassed: false })
     }
   }, [])
+  useEffect(() => audioEngine.setChainBypass(bypassed), [bypassed])
 
   return (
     <aside className="flex w-[300px] shrink-0 flex-col border-l border-[var(--border)] bg-[var(--bg-panel)]">
@@ -67,10 +70,7 @@ export function MasteringPanel() {
           size="sm"
           variant={bypassed ? 'default' : 'ghost'}
           active={bypassed}
-          onClick={() => {
-            audioEngine.setChainBypass(!bypassed)
-            setBypassed(!bypassed)
-          }}
+          onClick={() => setUi({ masteringBypassed: !bypassed })}
           title="Compare processed vs. original (A/B)"
         >
           {bypassed ? 'Bypassed' : 'Bypass'}
@@ -78,7 +78,7 @@ export function MasteringPanel() {
       </div>
 
       <div className={`flex-1 overflow-y-auto ${bypassed ? 'opacity-45' : ''}`}>
-        <div className="grid grid-cols-3 gap-1.5 px-3 py-3">
+        <div data-section="Loudness" className="grid grid-cols-3 gap-1.5 px-3 py-3">
           <LoudnessReadout label="Mom" value={lufs.momentaryLufs} />
           <LoudnessReadout label="Short" value={lufs.shortTermLufs} />
           <LoudnessReadout label="Integrated" value={lufs.integratedLufs} highlight />

@@ -1,4 +1,3 @@
-import { startTutorial } from '../../tutorial/store'
 import { Button } from '../ui/Button'
 import { Dialog } from './Dialog'
 
@@ -28,12 +27,12 @@ const GROUPS: { title: string; rows: [string, string][] }[] = [
   },
 ]
 
-export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
+export function ShortcutsDialog({ onClose, onLearn }: { onClose: () => void; onLearn: () => void }) {
   return (
     <Dialog title="Keyboard & mouse" onClose={onClose} width="max-w-lg">
       <div className="mb-3 flex items-center justify-between gap-4 rounded-lg border border-[var(--border)] p-3">
-        <p className="text-xs text-[var(--text-dim)]">New here? Make your first loop, step by step.</p>
-        <Button size="sm" onClick={() => startTutorial() && onClose()}>Start the tutorial</Button>
+        <p className="text-xs text-[var(--text-dim)]">Tutorials for everything, from a first beat to a finished master.</p>
+        <Button size="sm" onClick={onLearn}>Open tutorials</Button>
       </div>
       {GROUPS.map((g) => (
         <div key={g.title} className="mb-3">

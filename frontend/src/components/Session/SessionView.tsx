@@ -163,7 +163,7 @@ function Fader({ value, onChange, meterId, label }: { value: number; onChange: (
 function Strip({ track, returns }: { track: Track; returns: Track[] }) {
   const { updateTrack, setSend } = useProjectStore.getState()
   return (
-    <div className="flex flex-col items-center gap-2 px-1 py-2">
+    <div data-strip={track.id} className="flex flex-col items-center gap-2 px-1 py-2">
       {track.kind !== 'return' && (
         <div className="flex flex-wrap justify-center">
           {returns.map((r) => (

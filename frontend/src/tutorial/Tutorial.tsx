@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../components/ui/Button'
 import { useAnimationFrame } from '../lib/useAnimationFrame'
+import { useMasteringStore } from '../stores/masteringStore'
 import { useProjectStore } from '../stores/projectStore'
-import { useUiStore } from '../stores/uiStore'
-import { STEPS, trackOf, type Box, type Target } from './steps'
-import { endTutorial, goToStep, useTutorialStore } from './store'
+import { toast, useUiStore } from '../stores/uiStore'
+import { lessonAfter } from './lessons'
+import { endTutorial, goToStep, isIntact, startLesson, useTutorialStore } from './store'
+import type { Box, Target } from './types'
 
 const PRAISE_MS = 1600
 const MAX_RINGS = 6
@@ -45,33 +47,40 @@ function placeCard(card: DOMRect, target: Box | null): { x: number; y: number } 
 }
 
 /** A lesson that points at the real controls and moves on when you have really done each step. */
-export function Tutorial({ onExample }: { onExample: () => void }) {
-  const { step: index, lesson } = useTutorialStore()
-  // Any change to the project or the screen may be the one the step is waiting for.
+export function Tutorial({ onLearn }: { onLearn: () => void }) {
+  const { step: index, lesson, stage } = useTutorialStore()
+  const [opening, setOpening] = useState(false)
+  // Any change to the project, the master or the screen may be the one the step is waiting for.
   useProjectStore()
+  useMasteringStore()
   useUiStore()
   const card = useRef<HTMLDivElement>(null)
   const rings = useRef<(HTMLDivElement | null)[]>([])
   const seen = useRef<Target>(null)
 
-  const gone = !!lesson && !(trackOf(lesson.drums) && trackOf(lesson.synth))
-  const step = index !== null ? STEPS[index] : undefined
-  const done = !!(step && lesson && !gone && step.isDone(lesson))
+  const gone = !!stage && !isIntact(stage)
+  const step = lesson?.steps[index]
+  const done = !!(step?.isDone && stage && !gone && step.isDone(stage))
 
   useEffect(() => {
-    if (gone) endTutorial()
+    if (!gone) return
+    endTutorial()
+    toast('The tutorial ended because one of its tracks is gone')
   }, [gone])
   useEffect(() => {
-    if (!done || index === null) return
+    if (!done) return
     const timer = window.setTimeout(() => goToStep(index + 1), PRAISE_MS)
     return () => window.clearTimeout(timer)
-  }, [done, index])
+  }, [done, index, lesson])
 
   // Panels scroll, zoom and resize under us, so follow the target instead of measuring it once.
   useAnimationFrame(() => {
     if (!card.current) return
-    const elements = step && lesson && !gone && !done ? step.target(lesson).filter((e) => e !== null).slice(0, MAX_RINGS) : []
-    if (elements[0] instanceof Element && elements[0] !== seen.current) elements[0].scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const elements = step?.target && stage && !gone && !done ? step.target(stage).filter((e) => e !== null).slice(0, MAX_RINGS) : []
+    if (elements[0] instanceof Element && elements[0] !== seen.current) {
+      // The meters beside a control matter too, but the control itself wins.
+      for (const el of [step?.avoid?.(), elements[0]]) el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
     seen.current = elements[0] ?? null
     const boxes = elements.map(visibleBox)
     rings.current.forEach((ring, i) => {
@@ -90,11 +99,13 @@ export function Tutorial({ onExample }: { onExample: () => void }) {
       left: Math.min(...shown.map((b) => b.left)), top: Math.min(...shown.map((b) => b.top)),
       right: Math.max(...shown.map((b) => b.right)), bottom: Math.max(...shown.map((b) => b.bottom)),
     } : null
-    const { x, y } = placeCard(card.current.getBoundingClientRect(), whole)
+    const keepClear = step?.avoid?.()
+    const { x, y } = placeCard(card.current.getBoundingClientRect(), (keepClear && visibleBox(keepClear)) ?? whole)
     card.current.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
   })
 
-  if (index === null || !lesson || gone) return null
+  if (!lesson || !stage || gone) return null
+  const next = lessonAfter(lesson)
   return (
     <>
       {Array.from({ length: MAX_RINGS }, (_, i) => (
@@ -116,8 +127,9 @@ export function Tutorial({ onExample }: { onExample: () => void }) {
       >
         {step ? (
           <>
-            <div className="mb-2 flex items-center gap-1" role="img" aria-label={`Step ${index + 1} of ${STEPS.length}`}>
-              {STEPS.map((s, i) => <span key={s.title} className={`h-1 flex-1 rounded-full ${i < index || (i === index && done) ? 'bg-[var(--accent)]' : i === index ? 'bg-[var(--accent)]/45' : 'bg-[var(--border-strong)]'}`} />)}
+            <p className="mb-1.5 text-[10px] text-[var(--text-faint)]">{lesson.title}</p>
+            <div className="mb-2 flex items-center gap-1" role="img" aria-label={`Step ${index + 1} of ${lesson.steps.length}`}>
+              {lesson.steps.map((s, i) => <span key={s.title} className={`h-1 flex-1 rounded-full ${i < index || (i === index && done) ? 'bg-[var(--accent)]' : i === index ? 'bg-[var(--accent)]/45' : 'bg-[var(--border-strong)]'}`} />)}
             </div>
             <div aria-live="polite">
               <h2 className="text-[13px] font-semibold">{step.title}</h2>
@@ -125,30 +137,47 @@ export function Tutorial({ onExample }: { onExample: () => void }) {
             </div>
             <div className="mt-3 flex items-center justify-between">
               <Button size="sm" variant="ghost" className="-ml-2" onClick={endTutorial}>End tutorial</Button>
-              <Button
-                size="sm"
-                disabled={done}
-                onClick={() => {
-                  step.prepare?.(lesson)
-                  step.doIt(lesson)
-                }}
-              >
-                Do it for me
-              </Button>
+              {step.isDone ? (
+                <Button
+                  size="sm"
+                  disabled={done}
+                  onClick={() => {
+                    step.prepare?.(stage)
+                    step.doIt?.(stage)
+                  }}
+                >
+                  Do it for me
+                </Button>
+              ) : (
+                <Button size="sm" variant="primary" onClick={() => goToStep(index + 1)}>Next</Button>
+              )}
             </div>
           </>
         ) : (
           <>
-            <h2 className="text-[13px] font-semibold">You made a loop</h2>
-            <p className="mt-1 text-xs leading-relaxed text-[var(--text-dim)]">It's yours to keep working on. ⌘Z undoes anything.</p>
+            <p className="mb-1 text-[11px] text-[#3ecf8e]">✓ {lesson.title}</p>
+            <h2 className="text-[13px] font-semibold">What to remember</h2>
             <ul className="mt-2 flex list-disc flex-col gap-1 pl-4 text-xs leading-relaxed text-[var(--text-dim)]">
-              <li>Save and Export are at the top.</li>
-              <li>The ? button lists every shortcut.</li>
-              <li>Example songs show how a whole track is put together.</li>
+              {lesson.remember.map((line) => <li key={line}>{line}</li>)}
             </ul>
-            <div className="mt-3 flex items-center justify-between">
-              <Button size="sm" variant="ghost" className="-ml-2" onClick={onExample}>Browse examples</Button>
-              <Button size="sm" variant="primary" onClick={endTutorial}>Keep going</Button>
+            {next && (
+              <Button
+                size="sm"
+                variant="primary"
+                className="mt-3 w-full"
+                disabled={opening}
+                onClick={async () => {
+                  setOpening(true)
+                  await startLesson(next)
+                  setOpening(false)
+                }}
+              >
+                {opening ? 'Preparing…' : `Next: ${next.title}`}
+              </Button>
+            )}
+            <div className="mt-2 flex items-center justify-between">
+              <Button size="sm" variant="ghost" className="-ml-2" onClick={onLearn}>All tutorials</Button>
+              <Button size="sm" variant="ghost" className="-mr-2" onClick={endTutorial}>Keep this project</Button>
             </div>
           </>
         )}

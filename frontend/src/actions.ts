@@ -707,6 +707,8 @@ function resetView(): void {
 export function openProjectData(data: ProjectData, identity: { id: string; name: string } | null = null): void {
   resetView()
   loadProjectData(data)
+  // Mastering belongs to a song: the next one shouldn't inherit it.
+  useMasteringStore.setState(useMasteringStore.getInitialState())
   setUi({ project: identity, savedAt: null })
 }
 

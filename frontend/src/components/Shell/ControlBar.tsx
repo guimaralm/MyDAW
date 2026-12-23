@@ -88,7 +88,7 @@ function useHistory() {
   return { past, future }
 }
 
-export function ControlBar({ onProjects, onShortcuts, onAssistant }: { onProjects: () => void; onShortcuts: () => void; onAssistant: () => void }) {
+export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { onProjects: () => void; onShortcuts: () => void; onAssistant: () => void; onLearn: () => void }) {
   const { bpm, beatsPerBar, swing, scale, setBpm, edit } = useProjectStore()
   const ui = useUiStore()
   const pending = useWarpStore((s) => s.pending)
@@ -169,6 +169,7 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant }: { onProject
             else void run('Rendering…', () => (what === 'stems' ? exportStems() : exportMix(what as 'wav' | 'mp3')))
           }}
         />
+        <Button variant="ghost" size="sm" onClick={onLearn} title="Tutorials for everything, from a first beat to a finished master">Learn</Button>
         <Button variant="ghost" size="sm" onClick={onShortcuts} title="Keyboard & mouse" aria-label="Keyboard and mouse help">?</Button>
       </div>
 

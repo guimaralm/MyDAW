@@ -17,8 +17,8 @@ import { restoreBridge } from './remote/bridge'
 import { restoreRelay } from './remote/relay'
 import { useProjectStore } from './stores/projectStore'
 import { setUi, toast, useUiStore } from './stores/uiStore'
+import { LearnDialog } from './tutorial/LearnDialog'
 import { Tutorial } from './tutorial/Tutorial'
-import { endTutorial } from './tutorial/store'
 import { useKeyboard } from './useKeyboard'
 
 function Toast() {
@@ -39,10 +39,11 @@ function Toast() {
 
 export default function App() {
   const [ready, setReady] = useState(false)
-  const [dialog, setDialog] = useState<'projects' | 'shortcuts' | 'crop' | 'assistant' | null>(null)
+  const [dialog, setDialog] = useState<'projects' | 'shortcuts' | 'crop' | 'assistant' | 'learn' | null>(null)
   const { view, browserOpen, masteringOpen } = useUiStore()
   const isEmpty = useProjectStore((s) => !s.tracks.some((t) => t.kind !== 'return'))
   const openProjects = useCallback(() => setDialog('projects'), [])
+  const openLearn = useCallback(() => setDialog('learn'), [])
   const close = useCallback(() => setDialog(null), [])
 
   useEffect(() => {
@@ -62,10 +63,10 @@ export default function App() {
   return (
     <div className="flex h-full flex-col" onContextMenu={(e) => e.preventDefault()}>
       {isEmpty ? (
-        <WelcomeScreen onProjects={openProjects} onAssistant={() => setDialog('assistant')} />
+        <WelcomeScreen onProjects={openProjects} onAssistant={() => setDialog('assistant')} onLearn={openLearn} />
       ) : (
         <>
-          <ControlBar onProjects={openProjects} onShortcuts={() => setDialog('shortcuts')} onAssistant={() => setDialog('assistant')} />
+          <ControlBar onProjects={openProjects} onShortcuts={() => setDialog('shortcuts')} onAssistant={() => setDialog('assistant')} onLearn={openLearn} />
           <div
             className="flex min-h-0 flex-1"
             // Files dropped outside a lane shouldn't make the browser navigate away from the project.
@@ -86,20 +87,11 @@ export default function App() {
         </>
       )}
       {dialog === 'projects' && <ProjectPanel onClose={close} />}
-      {dialog === 'shortcuts' && <ShortcutsDialog onClose={close} />}
+      {dialog === 'shortcuts' && <ShortcutsDialog onClose={close} onLearn={openLearn} />}
       {dialog === 'assistant' && <AssistantDialog onClose={close} />}
+      {dialog === 'learn' && <LearnDialog onClose={close} />}
       {dialog === 'crop' && <CropModal onClose={close} />}
-      <Tutorial
-        onExample={() => {
-          endTutorial()
-          // Reopening the browser clears whatever was being searched for.
-          setUi({ browserOpen: false })
-          requestAnimationFrame(() => {
-            setUi({ browserOpen: true })
-            requestAnimationFrame(() => document.getElementById('example-songs')?.scrollIntoView({ block: 'start' }))
-          })
-        }}
-      />
+      <Tutorial onLearn={openLearn} />
       <ContextMenu />
       <Toast />
     </div>
