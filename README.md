@@ -50,6 +50,8 @@ A `.zip` exported from the Pajarracum game brings its song into the arrangement 
 
 Projects are saved in this browser (IndexedDB), not on a server. Clearing the site's data deletes them.
 
+New to it? **Take the tutorial** on the first screen (or under **?**) walks you through your first loop, on the real controls.
+
 ## Let an AI assistant play it
 
 Claude, ChatGPT or any other [MCP](https://modelcontextprotocol.io) client can write parts, choose sounds, mix, arrange, measure the result and export, in the project you have open, while you watch. Its edits to the music undo with ⌘Z.

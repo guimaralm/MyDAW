@@ -23,7 +23,7 @@ const CODE = 'block select-text overflow-x-auto whitespace-pre rounded-md bg-[va
 
 function Way({ title, status, good, enabled, primary, onToggle, children }: { title: string; status: string; good: boolean; enabled: boolean; primary?: boolean; onToggle: () => void; children?: ReactNode }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-raised)] p-3">
+    <section aria-label={title} className="flex flex-col gap-3 rounded-lg border border-[var(--border)] p-3">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h3 className="font-semibold text-[var(--text)]">{title}</h3>

@@ -17,6 +17,8 @@ import { restoreBridge } from './remote/bridge'
 import { restoreRelay } from './remote/relay'
 import { useProjectStore } from './stores/projectStore'
 import { setUi, toast, useUiStore } from './stores/uiStore'
+import { Tutorial } from './tutorial/Tutorial'
+import { endTutorial } from './tutorial/store'
 import { useKeyboard } from './useKeyboard'
 
 function Toast() {
@@ -87,6 +89,17 @@ export default function App() {
       {dialog === 'shortcuts' && <ShortcutsDialog onClose={close} />}
       {dialog === 'assistant' && <AssistantDialog onClose={close} />}
       {dialog === 'crop' && <CropModal onClose={close} />}
+      <Tutorial
+        onExample={() => {
+          endTutorial()
+          // Reopening the browser clears whatever was being searched for.
+          setUi({ browserOpen: false })
+          requestAnimationFrame(() => {
+            setUi({ browserOpen: true })
+            requestAnimationFrame(() => document.getElementById('example-songs')?.scrollIntoView({ block: 'start' }))
+          })
+        }}
+      />
       <ContextMenu />
       <Toast />
     </div>

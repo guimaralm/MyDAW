@@ -87,7 +87,7 @@ export function Browser() {
               { title: 'Example songs', items: EXAMPLE_SONGS.map((s) => ({ name: s.name, hint: `${s.genre}, ${s.hint}`, build: () => buildSong(s) })) },
               { title: 'Techno styles', items: STYLES.map((s) => ({ name: s.name, hint: s.hint, build: () => buildStyle(s) })) },
             ].map((group) => (
-              <div key={group.title}>
+              <div key={group.title} id={group.title === 'Example songs' ? 'example-songs' : undefined}>
                 <h3 className="px-3 py-1.5 text-[11px] font-semibold text-[var(--text-dim)]">{group.title}</h3>
                 {group.items.map((item) => (
                   <button
