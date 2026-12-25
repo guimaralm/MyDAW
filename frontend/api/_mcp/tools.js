@@ -37,7 +37,7 @@ const REMOVE = { readOnlyHint: false, destructiveHint: true, openWorldHint: fals
 export const TOOLS = {
   get_project: { title: 'Look at the project', annotations: READ, input: {}, description: 'The whole project: tempo, scale, tracks with their sounds, effects, levels and clips, Session scenes, automation and mastering. Start here, and again whenever the user may have changed something.' },
   get_notes: { title: 'Read a clip', annotations: READ, input: { clip }, description: 'The notes inside a MIDI clip.' },
-  list_sounds: { title: 'List sounds', annotations: READ, input: { device: z.string().optional().describe('An instrument or effect type, to get its parameters and ranges') }, description: 'What there is to work with: synth presets, drum kits and pads, effects, scales and example songs. With device, that device\'s parameters.' },
+  list_sounds: { title: 'List sounds', annotations: READ, input: { device: z.string().optional().describe('An instrument or effect type, to get its parameters and ranges') }, description: 'What there is to work with: recorded instruments, synth presets, drum kits and pads, effects, scales and example songs. With device, that device\'s parameters.' },
   analyze_mix: {
     title: 'Measure the mix', annotations: READ,
     input: { start_bar: bar.optional(), bars: bars.optional(), per_track: z.boolean().optional().describe('Default true. False is quicker.') },
@@ -50,12 +50,12 @@ export const TOOLS = {
   },
   add_track: {
     title: 'Add a track', annotations: EDIT,
-    input: { name: z.string().min(1).max(60), kind: z.enum(['midi', 'audio', 'return']).optional(), instrument: z.enum(['synth', 'drums']).optional(), preset: z.string().optional().describe('Synth preset or drum kit name'), params: params.optional(), ...mixer },
+    input: { name: z.string().min(1).max(60), kind: z.enum(['midi', 'audio', 'return']).optional(), instrument: z.enum(['synth', 'drums', 'recorded']).optional().describe('recorded: real piano, guitars, basses, strings, winds'), preset: z.string().optional().describe('Synth preset, drum kit or recorded instrument name'), params: params.optional(), ...mixer },
     description: 'Add a track. MIDI tracks (the default) play an instrument; return tracks hold effects that others send to.',
   },
   update_track: {
     title: 'Change a track', annotations: EDIT,
-    input: { track, name: z.string().min(1).max(60).optional(), instrument: z.enum(['synth', 'drums', 'sampler']).optional(), preset: z.string().optional(), params: params.optional().describe('Only together with instrument or preset. To turn a single knob use set_device.'), position: z.number().int().min(1).optional().describe('Place in the track list, from 1'), ...mixer },
+    input: { track, name: z.string().min(1).max(60).optional(), instrument: z.enum(['synth', 'drums', 'recorded', 'sampler']).optional(), preset: z.string().optional(), params: params.optional().describe('Only together with instrument or preset. To turn a single knob use set_device.'), position: z.number().int().min(1).optional().describe('Place in the track list, from 1'), ...mixer },
     description: 'Rename a track, set its level, pan, mute, solo, sends or place, or load another instrument or preset.',
   },
   delete_track: { title: 'Delete a track', annotations: REMOVE, input: { track }, description: 'Delete a track and everything on it.' },
@@ -104,6 +104,14 @@ export const TOOLS = {
     title: 'Launch Session clips', annotations: EDIT,
     input: { action: z.enum(['launch_scene', 'launch_clip', 'stop_track', 'stop_all', 'back_to_arrangement']), target: z.string().optional().describe('Scene name, clip id or track') },
     description: 'Play the Session: launch a scene or clip in time, or stop. Tracks playing Session clips ignore the arrangement until back_to_arrangement.',
+  },
+  polish_song: {
+    title: 'Make it sound good', annotations: EDIT,
+    input: {
+      style: z.enum(['band', 'club', 'acoustic', 'orchestra', 'keep']).describe('Sounds to use. keep leaves the sounds alone and only mixes and masters'),
+      roles: z.record(z.string(), z.enum(['kick', 'drums', 'bass', 'chords', 'pad', 'lead', 'vocal', 'other'])).optional().describe('By track, where the guess from names and notes would be wrong'),
+    },
+    description: 'One go at making a raw arrangement, such as an imported MIDI file, sound finished: picks a sound per track, removes stray notes, adds EQ, ducking, space and panning, balances levels by measuring, and masters. Replaces instruments, so ask before using it on a song the user has already shaped. A good base to refine afterwards. The mastering part is not covered by undo.',
   },
   set_mastering: {
     title: 'Master', annotations: EDIT,

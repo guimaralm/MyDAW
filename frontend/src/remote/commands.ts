@@ -5,6 +5,7 @@ import {
 import { audioEngine } from '../audio-engine/AudioEngine'
 import { EFFECT_DEFS, INSTRUMENT_DEFS, deviceDef, isInstrument, type ParamDef } from '../audio-engine/devices/params'
 import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../audio-engine/devices/presets'
+import { RECORDED } from '../audio-engine/devices/recorded'
 import { renderMix } from '../audio-engine/offlineRender'
 import { automationTargets } from '../lib/automationTargets'
 import { clipEnd, overlapsAny, uid } from '../lib/clipOps'
@@ -12,9 +13,11 @@ import { EXAMPLE_SONGS, buildSong } from '../lib/exampleSongs'
 import { measure } from '../lib/loudness'
 import { dbToLin, linToDb } from '../lib/music'
 import { PAD_NAMES, pitchName, pitchOf, readPattern } from '../lib/pattern'
+import { STYLES as POLISH_STYLES, type Role } from '../lib/polish'
 import { makeMidiClip, makeTrack } from '../lib/project'
 import { SCALES } from '../lib/scales'
 import { STYLES, buildStyle } from '../lib/starters'
+import { polish } from '../polishActions'
 import { listProjects } from '../services/persistence'
 import { useMasteringStore } from '../stores/masteringStore'
 import { asOneUndo, projectData, redo, undo, useProjectStore } from '../stores/projectStore'
@@ -91,7 +94,7 @@ function buildDevice(type: string, preset?: string, params?: Record<string, numb
   const kind = type as Device['type']
   let base: Record<string, number> = {}
   if (preset) {
-    const presets = kind === 'synth' ? SYNTH_PRESETS : kind === 'drums' ? kits.map((name, kit) => ({ name, params: { kit } })) : EFFECT_PRESETS.filter((p) => p.type === kind)
+    const presets = kind === 'synth' ? SYNTH_PRESETS : kind === 'recorded' ? RECORDED.map((r, inst) => ({ name: r.name, params: { inst } })) : kind === 'drums' ? kits.map((name, kit) => ({ name, params: { kit } })) : EFFECT_PRESETS.filter((p) => p.type === kind)
     const found = presets.find((p) => p.name.toLowerCase() === preset.toLowerCase())
     if (!found) throw new Error(`No ${kind} preset "${preset}". There ${presets.length ? `is: ${presets.map((p) => p.name).join(', ')}` : 'are none'}.`)
     base = found.params
@@ -214,7 +217,7 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
       return { type: def.type, about: def.hint, params: params(def.params) }
     }
     return {
-      synth_presets: SYNTH_PRESETS.map((p) => p.name), drum_kits: kits, drum_pads: Object.keys(PAD_NAMES),
+      recorded_instruments: RECORDED.map((r) => r.name), synth_presets: SYNTH_PRESETS.map((p) => p.name), drum_kits: kits, drum_pads: Object.keys(PAD_NAMES),
       effects: Object.fromEntries(Object.values(EFFECT_DEFS).map((d) => [d.type, d.hint])),
       effect_presets: EFFECT_PRESETS.map((p) => `${p.name} (${p.type})`),
       scales: Object.keys(SCALES),
@@ -491,6 +494,15 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
       }
     }
     return { bars: [toBar(from), toBar(to)], master, ...(tracks.length && { tracks }), note: 'Tracks are measured alone, after their effects and fader, before mastering.' }
+  },
+
+  async polish_song(a) {
+    const roles = Object.fromEntries(Object.entries((a.roles ?? {}) as Record<string, Role>).map(([ref, role]) => [findTrack(ref).id, role]))
+    const r = await polish(POLISH_STYLES.find((s) => s.id === a.style)!, roles)
+    return {
+      sounds: Object.fromEntries(r.sounds.map((s) => [s.track, s.sound])), notes_removed: r.tidied.removed,
+      loudness_before: round(r.before.lufs, 1), loudness_now: round(r.after.lufs, 1), mastering: readMastering(),
+    }
   },
 
   set_mastering(a) {

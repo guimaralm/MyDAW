@@ -155,7 +155,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
 
   const control = (p: ParamDef) =>
     p.options ? (
-      <label key={p.id} className="flex w-[74px] flex-col items-center gap-1 text-[10px] text-[var(--text-dim)]">
+      <label key={p.id} className={`flex ${p.id === 'inst' ? 'w-[150px]' : 'w-[74px]'} flex-col items-center gap-1 text-[10px] text-[var(--text-dim)]`}>
         {p.label}
         <Select
           value={Math.round(paramValue(device, p.id))}

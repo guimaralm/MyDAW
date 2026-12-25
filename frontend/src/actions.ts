@@ -1,6 +1,8 @@
 import { audioEngine, type Take } from './audio-engine/AudioEngine'
 import { bufferCache } from './audio-engine/bufferCache'
+import { gmToPad, padToGm } from './audio-engine/devices/drumKits'
 import { makeDevice } from './audio-engine/devices/presets'
+import { RECORDED, recorded } from './audio-engine/devices/recorded'
 import { renderMix } from './audio-engine/offlineRender'
 import { swingDelayBeats } from './audio-engine/sequencer'
 import { carve, clipEnd, occurrences, uid } from './lib/clipOps'
@@ -16,7 +18,7 @@ import { useMasteringStore } from './stores/masteringStore'
 import { findClip, loadProjectData, projectData, useProjectStore } from './stores/projectStore'
 import { useStemJobStore } from './stores/stemJobStore'
 import { setUi, toast, useUiStore } from './stores/uiStore'
-import type { Clip, Device, Note, ProjectData, SessionClip, Track } from './types/project'
+import type { Clip, Device, InstrumentType, Note, ProjectData, SessionClip, Track } from './types/project'
 
 /**
  * Everything the user can do that involves more than one store. Components and keyboard
@@ -67,6 +69,7 @@ export function connectEngine(): () => void {
     }),
     useMasteringStore.subscribe(() => audioEngine.setMastering(masteringSettings())),
     useUiStore.subscribe(applyUi),
+    recorded.onFailure((message) => toast(message, true)),
     () => {
       window.clearTimeout(autosave)
       audioEngine.onEnded(null)
@@ -283,7 +286,7 @@ export function sessionClipToArrangement(clipId: string): void {
 // --- Tracks and clips ----------------------------------------------------------------------
 
 export function addMidiTrack(device: Device = makeDevice('synth'), name?: string): string {
-  const label = name ?? { synth: 'Synth', drums: 'Drums', sampler: 'Sampler' }[device.type as 'synth' | 'drums' | 'sampler']
+  const label = name ?? { synth: 'Synth', drums: 'Drums', sampler: 'Sampler', recorded: RECORDED[device.params.inst ?? 0]?.name }[device.type as InstrumentType]
   const track = makeTrack('midi', label, { instrument: device })
   project().addTrack(track)
   setUi({ selectedTrackId: track.id, detail: 'devices' })
@@ -583,7 +586,7 @@ function importMidi(files: { name: string; midi: ParsedMidi }[], target: DropTar
     return {
       lengthBeats: exact ? Math.round(file.lengthBeats * 4) / 4 : bars(last),
       offsetBeats: 0,
-      notes: part.notes.map(({ pitch, start, length, velocity }) => ({ id: uid(), pitch, start, length, velocity })),
+      notes: part.notes.map(({ pitch, start, length, velocity }) => ({ id: uid(), pitch: part.isDrums ? gmToPad(pitch) : pitch, start, length, velocity })),
     }
   }
 
@@ -792,7 +795,7 @@ export function exportMidi(): void {
           const beats = c.duration * bps
           length = Math.max(length, origin + beats)
           return occurrences(c.midi!, beats, 0, beats).map((o) => ({
-            pitch: o.note.pitch,
+            pitch: t.instrument?.type === 'drums' ? padToGm(o.note.pitch) : o.note.pitch,
             start: origin + o.at + swingDelayBeats(origin + o.at, swing),
             length: o.length,
             velocity: o.note.velocity,

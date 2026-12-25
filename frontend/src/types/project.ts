@@ -13,7 +13,7 @@ export type EffectType =
   | 'crusher'
   | 'utility'
   | 'limiter'
-export type InstrumentType = 'synth' | 'drums' | 'sampler'
+export type InstrumentType = 'synth' | 'drums' | 'sampler' | 'recorded'
 
 /** One unit in a track's chain. `params` only holds values that differ from the definition's default. */
 export interface Device {
@@ -21,6 +21,8 @@ export interface Device {
   type: EffectType | InstrumentType
   on: boolean
   params: Record<string, number>
+  /** Added by "Make it sound good", which replaces it the next time. */
+  auto?: boolean
   /** Compressor only: duck from this track's signal instead of its own. */
   sidechainTrackId?: string
   /** Sampler: the sample it plays. */

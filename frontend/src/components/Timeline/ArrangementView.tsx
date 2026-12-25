@@ -16,6 +16,7 @@ import { projectData, useProjectStore } from '../../stores/projectStore'
 import { setUi, useUiStore, type MenuItem } from '../../stores/uiStore'
 import type { Clip, Track } from '../../types/project'
 import { Button, ToolbarDivider } from '../ui/Button'
+import { Icon } from '../ui/Icon'
 import { AutomationLaneView } from './AutomationLaneView'
 import { ClipBox } from './ClipBox'
 import { TrackHeader } from './TrackHeader'
@@ -50,7 +51,7 @@ function Ruler({ bpm, beatsPerBar, pps, viewLeft, viewRight }: { bpm: number; be
   return <>{marks}</>
 }
 
-export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
+export function ArrangementView({ onCropAll, onPolish }: { onCropAll: () => void; onPolish: () => void }) {
   const { tracks, clips, bpm, beatsPerBar } = useProjectStore()
   const { selectedClipId, selection, loop, snap: snapOn, grid, follow, automationOpen, isPlaying, isRecording } = useUiStore()
   const [pps, setPps] = useState(48)
@@ -397,6 +398,9 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
           Delete
         </Button>
         <div className="ml-auto flex items-center gap-1.5">
+          <Button size="sm" disabled={!clips.length} onClick={onPolish} title="Make it sound good: pick sounds, clean up the notes, mix and master" aria-label="Make it sound good">
+            <span className="flex items-center gap-1.5"><Icon name="polish" size={14} /><span className="max-[1180px]:hidden">Make it sound good</span></span>
+          </Button>
           <Button variant="ghost" size="sm" active={follow} onClick={() => setUi({ follow: !follow })} title="Keep the playhead in view">Follow</Button>
           <ToolbarDivider />
           <Button variant="ghost" size="sm" onClick={() => zoomBy(1 / 1.4)} title="Zoom out" aria-label="Zoom out">−</Button>

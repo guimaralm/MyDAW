@@ -30,6 +30,20 @@ export const PADS: PadInfo[] = [
   { pitch: 51, name: 'Ride' },
 ]
 
+/** General MIDI percussion without a pad of its own, and the pad that comes closest. */
+const STAND_IN: Record<number, number> = {
+  35: 36, 52: 49, 53: 51, 54: 47, 55: 49, 56: 50, 57: 49, 58: 47, 59: 51, 60: 43, 61: 43, 62: 43, 63: 43, 64: 43,
+  65: 48, 66: 45, 67: 50, 68: 50, 69: 47, 70: 47, 75: 37, 76: 37, 77: 37, 80: 51, 81: 51, 82: 47,
+}
+export const nearestPad = (pitch: number): number => STAND_IN[pitch] ?? pitch
+
+/** Pads that stray from General MIDI (percussion, shaker, cowbell), as pad → standard pitch. */
+const TO_GM: Record<number, number> = { 43: 64, 47: 70, 50: 56 }
+/** Standard pitches that would land on one of those: toms. */
+const FROM_GM: Record<number, number> = { 43: 41, 47: 45, 50: 48, 64: 43, 70: 47, 56: 50 }
+export const padToGm = (pitch: number): number => TO_GM[pitch] ?? pitch
+export const gmToPad = (pitch: number): number => FROM_GM[pitch] ?? pitch
+
 type Voice = (t: number, noise: () => number) => number
 interface Sound {
   dur: number

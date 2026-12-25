@@ -1,5 +1,6 @@
 import { clipEnd } from '../lib/clipOps'
 import type { ProjectData } from '../types/project'
+import { loadRecordings } from './devices/instruments'
 import { MixGraph } from './graph'
 import { createMasterChain, loadWorklets } from './masterChain'
 import { applyAutomation, scheduleArrangement } from './sequencer'
@@ -50,7 +51,9 @@ export async function renderMix(
   const duration = to - from
   if (duration <= 0) throw new Error('There is nothing in the arrangement to export')
 
-  await warpCache.ensure(p.clips)
+  // A solo render still needs whatever keys its compressors.
+  const heard = p.tracks.filter((t) => !solo || t.id === solo || p.tracks.some((o) => o.devices.some((d) => d.sidechainTrackId === t.id)))
+  await Promise.all([warpCache.ensure(p.clips), loadRecordings(heard.map((t) => t.instrument))])
 
   // Effects and instruments ring on after the last clip; plain audio only needs a safety margin
   // for the limiter's lookahead.

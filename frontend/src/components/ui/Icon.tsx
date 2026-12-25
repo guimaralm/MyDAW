@@ -8,6 +8,7 @@ const PATHS = {
   record: <circle cx="8" cy="8" r="4.5" fill="currentColor" />,
   close: <path d="m4 4 8 8M12 4l-8 8" />,
   assistant: <><path d="M7 2.5 8.4 6.1 12 7.5 8.4 8.9 7 12.5 5.6 8.9 2 7.5 5.6 6.1z" fill="currentColor" /><path d="M12.5 10.5v3M11 12h3" /></>,
+  polish: <path d="M3 13 9.5 6.5M8 5l3 3M12.5 2v3M11 3.5h3M4 3v2M3 4h2M13 10v2M12 11h2" />,
   chevron: <path d="m6 4 4 4-4 4" />,
 }
 

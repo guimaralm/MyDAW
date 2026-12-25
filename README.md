@@ -31,7 +31,8 @@ The frontend looks for it at `http://localhost:8000`. Set `VITE_API_BASE` at bui
 
 - **Arrangement and Session.** A timeline, plus a grid of clips and scenes that launch in time. Press record while you jam and the performance lands in the arrangement.
 - **MIDI.** Piano roll with scale highlighting, step grid with accents, quantize, swing, MIDI keyboards (Web MIDI) and a typing keyboard.
-- **Instruments.** Analog (synth), Drum Rack (four synthesized kits, or your own samples) and Simpler (sampler).
+- **Instruments.** 24 recorded ones (piano, guitars, basses, strings, winds, mallets, choir), Analog (synth), Drum Rack (four synthesized kits, an acoustic one, or your own samples) and Simpler (sampler).
+- **Make it sound good.** One button for a raw MIDI file: picks a sound for each track, cleans up the notes, mixes and masters. Compare before and after, and undo.
 - **Effects.** EQ, compressor with sidechain, filter, saturator, echo, reverb, chorus, phaser, auto pan, bit crusher, utility and limiter, on tracks, returns and the master. Parameters can be automated.
 - **Audio.** Recording, tempo detection, warping to the project tempo, transpose, fades, cropping.
 - **Example songs.** Six finished tracks to take apart (bakalao, cumbia, deep house, dark electronics, lo-fi, drum & bass) and four techno starting points.
@@ -92,6 +93,10 @@ npm run build
 ```
 
 Playback and export share one audio graph and one sequencer (`src/audio-engine`), so an export sounds like what you heard. Times on the timeline are in seconds; MIDI notes are in beats relative to their clip.
+
+### Recorded instruments
+
+`public/instruments/*.bin` are built by `scripts/instruments/build.py` from freely licensed recordings: Salamander Grand Piano by Alexander Holm (CC BY 3.0), VSCO 2 Community Edition (CC0) and MuseScore's MS Basic (MIT). Full credits: [`LICENSES.txt`](frontend/public/instruments/LICENSES.txt).
 
 ### Publishing
 

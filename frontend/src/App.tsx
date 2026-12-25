@@ -7,6 +7,7 @@ import { ProjectPanel } from './components/ProjectPanel/ProjectPanel'
 import { SessionView } from './components/Session/SessionView'
 import { AssistantDialog } from './components/Shell/AssistantDialog'
 import { ControlBar } from './components/Shell/ControlBar'
+import { PolishDialog } from './components/Shell/PolishDialog'
 import { ShortcutsDialog } from './components/Shell/ShortcutsDialog'
 import { StemJobs } from './components/Shell/StemJobs'
 import { WelcomeScreen } from './components/Shell/WelcomeScreen'
@@ -40,7 +41,7 @@ function Toast() {
 
 export default function App() {
   const [ready, setReady] = useState(false)
-  const [dialog, setDialog] = useState<'projects' | 'shortcuts' | 'crop' | 'assistant' | 'learn' | null>(null)
+  const [dialog, setDialog] = useState<'projects' | 'shortcuts' | 'crop' | 'assistant' | 'learn' | 'polish' | null>(null)
   const { view, browserOpen, masteringOpen } = useUiStore()
   const isEmpty = useProjectStore((s) => !s.tracks.some((t) => t.kind !== 'return'))
   const openProjects = useCallback(() => setDialog('projects'), [])
@@ -79,7 +80,7 @@ export default function App() {
           >
             {browserOpen && <Browser />}
             <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-              {view === 'arrangement' ? <ArrangementView onCropAll={() => setDialog('crop')} /> : <SessionView />}
+              {view === 'arrangement' ? <ArrangementView onCropAll={() => setDialog('crop')} onPolish={() => setDialog('polish')} /> : <SessionView />}
               <DetailPanel />
             </main>
             {masteringOpen && <MasteringPanel />}
@@ -92,6 +93,7 @@ export default function App() {
       {dialog === 'assistant' && <AssistantDialog onClose={close} />}
       {dialog === 'learn' && <LearnDialog onClose={close} />}
       {dialog === 'crop' && <CropModal onClose={close} />}
+      {dialog === 'polish' && <PolishDialog onClose={close} />}
       <Tutorial onLearn={openLearn} />
       <ContextMenu />
       <Toast />

@@ -1,8 +1,9 @@
 import type { Device } from '../../types/project'
 import { dbToLin, midiToHz } from '../../lib/music'
 import { bufferCache } from '../bufferCache'
-import { PADS, drumBuffer } from './drumKits'
+import { PADS, drumBuffer, nearestPad } from './drumKits'
 import { padValue, paramValue } from './params'
+import { ACOUSTIC_KIT, ACOUSTIC_KIT_INDEX, RECORDED, recorded, regionsFor, type Region } from './recorded'
 
 export interface Voice {
   /** Let go of the key: the release phase starts at `when`. */
@@ -20,6 +21,7 @@ export interface InstrumentNode {
 }
 
 const REF_HZ = 440
+const SILENT: Voice = { release() {}, kill() {} }
 const toCents = (hz: number) => 1200 * Math.log2(hz / REF_HZ)
 const WAVES: OscillatorType[] = ['sine', 'triangle', 'sawtooth', 'square']
 
@@ -222,25 +224,44 @@ function createDrums(ctx: BaseAudioContext, initial: Device): InstrumentNode {
   let device = initial
   const output = ctx.createGain()
   const choke = new Map<number, Voice>()
+  const loadKit = () => {
+    if (paramValue(device, 'kit') === ACOUSTIC_KIT_INDEX) recorded.request(ACOUSTIC_KIT)
+  }
+  loadKit()
+  /** The sound of a pad in the chosen kit, and how loud to play it. */
+  const sound = (pitch: number): { buffer: AudioBuffer; gain: number } | null => {
+    const kit = Math.round(paramValue(device, 'kit'))
+    if (kit === ACOUSTIC_KIT_INDEX) {
+      const bank = recorded.get(ACOUSTIC_KIT)
+      const keyed = (key: number) => bank?.regions.find((r) => r.k[0] === key)
+      const region = keyed(pitch) ?? keyed(nearestPad(pitch))
+      return bank && region ? { buffer: bank.buffers[region.s], gain: region.g } : null
+    }
+    const buffer = drumBuffer(ctx, kit, nearestPad(pitch))
+    return buffer && { buffer, gain: 1 }
+  }
   return {
     output,
     update(next) {
       device = next
+      loadKit()
     },
     set(param, value, when) {
       if (param === 'vol') glideTo(output.gain, dbToLin(value), when)
     },
     noteOn(pitch, velocity, when) {
       const sample = device.pads?.[pitch]
-      const buffer = (sample && bufferCache.get(sample.bufferId)) ?? drumBuffer(ctx, Math.round(paramValue(device, 'kit')), pitch)
-      if (!buffer) return { release() {}, kill() {} }
+      const own = sample && bufferCache.get(sample.bufferId)
+      const hit = own ? { buffer: own, gain: 1 } : sound(pitch)
+      if (!hit) return SILENT
+      const { buffer } = hit
 
       const source = ctx.createBufferSource()
       source.buffer = buffer
       const rate = Math.pow(2, padValue(device, pitch, 'tune') / 12)
       source.playbackRate.value = rate
       const gain = ctx.createGain()
-      const level = velocity * velocity * dbToLin(padValue(device, pitch, 'vol'))
+      const level = hit.gain * velocity * velocity * dbToLin(padValue(device, pitch, 'vol'))
       gain.gain.setValueAtTime(level, when)
       const length = buffer.duration / rate
       const decay = padValue(device, pitch, 'decay')
@@ -259,7 +280,7 @@ function createDrums(ctx: BaseAudioContext, initial: Device): InstrumentNode {
           source.stop(t + 0.04)
         },
       }
-      const group = PADS.find((p) => p.pitch === pitch)?.choke
+      const group = PADS.find((p) => p.pitch === nearestPad(pitch))?.choke
       if (group) {
         choke.get(group)?.kill(when)
         choke.set(group, voice)
@@ -290,7 +311,7 @@ function createSampler(ctx: BaseAudioContext, initial: Device): InstrumentNode {
     },
     noteOn(pitch, velocity, when) {
       const buffer = device.bufferId ? bufferCache.get(device.bufferId) : undefined
-      if (!buffer) return { release() {}, kill() {} }
+      if (!buffer) return SILENT
       const p = (id: string) => paramValue(device, id)
       const mode = p('loop')
       const start = Math.min(p('start'), p('end') - 0.001) * buffer.duration
@@ -337,8 +358,106 @@ function createSampler(ctx: BaseAudioContext, initial: Device): InstrumentNode {
   }
 }
 
+/** Fall of 100 dB in `t` seconds, as the time constant of an exponential. */
+const fallTc = (t: number) => Math.max(0.004, (t * 20) / (Math.LN10 * 100))
+
+function createRecorded(ctx: BaseAudioContext, initial: Device): InstrumentNode {
+  let device = initial
+  const output = ctx.createGain()
+  const tone = ctx.createBiquadFilter()
+  tone.type = 'lowpass'
+  tone.connect(output)
+  const chosen = () => RECORDED[Math.round(paramValue(device, 'inst'))] ?? RECORDED[0]
+  recorded.request(chosen().file)
+
+  function play(region: Region, buffer: AudioBuffer, pitch: number, level: number, bright: number, when: number): Voice {
+    const [bankAttack, hold, decay, sustain, release] = region.env
+    const source = ctx.createBufferSource()
+    source.buffer = buffer
+    source.playbackRate.value = Math.pow(2, (pitch - region.root) / 12)
+    if (region.loop) {
+      source.loop = true
+      source.loopStart = region.loop[0]
+      source.loopEnd = region.loop[1]
+    }
+    const amp = ctx.createGain()
+    const gate = ctx.createGain()
+    const peak = region.g * level
+    const attack = Math.max(0.001, bankAttack, paramValue(device, 'a'))
+    amp.gain.setValueAtTime(0, when)
+    amp.gain.linearRampToValueAtTime(peak, when + attack)
+    if (sustain > 0 && peak > 0) {
+      amp.gain.setValueAtTime(peak, when + attack + hold)
+      amp.gain.exponentialRampToValueAtTime(peak * Math.pow(10, -sustain / 20), when + attack + hold + Math.max(0.005, (decay * sustain) / 100))
+    }
+    let last: AudioNode = source
+    const cutoff = Math.min(region.fc ?? 20000, 20000) * bright
+    if (cutoff < 15000) {
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.value = cutoff
+      filter.Q.value = -3
+      last = last.connect(filter)
+    }
+    last = last.connect(amp).connect(gate)
+    if (region.pan) {
+      const pan = ctx.createStereoPanner()
+      pan.pan.value = region.pan
+      last = last.connect(pan)
+    }
+    last.connect(tone)
+    const exit = last
+    source.onended = () => exit.disconnect()
+    source.start(when)
+    const end = (t: number, tc: number) => {
+      const at = Math.max(t, when + 0.003)
+      gate.gain.cancelScheduledValues(at)
+      gate.gain.setTargetAtTime(0, at, tc)
+      source.stop(at + tc * 8)
+    }
+    return { release: (t) => end(t, fallTc(release * paramValue(device, 'r'))), kill: (t) => end(t, 0.004) }
+  }
+
+  return {
+    output,
+    update(next) {
+      device = next
+      recorded.request(chosen().file)
+    },
+    set(param, value, when) {
+      if (param === 'tone') glideTo(tone.frequency, value, when)
+      else if (param === 'vol') glideTo(output.gain, dbToLin(value), when)
+    },
+    noteOn(pitch, velocity, when) {
+      const { file, trim } = chosen()
+      const bank = recorded.get(file)
+      if (!bank) return SILENT
+      // Soft notes are quieter and duller. Dynamics at 0 plays everything at one level.
+      const v = 0.8 + (velocity - 0.8) * paramValue(device, 'dyn')
+      const level = (v * v * 0.75 + v * 0.25) * dbToLin(trim)
+      const bright = Math.pow(2, -2 * (1 - v))
+      const voices = regionsFor(bank, pitch, v).map((r) => play(r, bank.buffers[r.s], pitch, level, bright, when))
+      return { release: (t) => voices.forEach((x) => x.release(t)), kill: (t) => voices.forEach((x) => x.kill(t)) }
+    },
+    dispose() {
+      tone.disconnect()
+      output.disconnect()
+    },
+  }
+}
+
+/** Recordings a set of devices needs before an offline render, which can't wait for downloads. */
+export async function loadRecordings(devices: (Device | undefined)[]): Promise<void> {
+  const files = devices.flatMap((d) => {
+    if (d?.type === 'recorded') return [(RECORDED[Math.round(paramValue(d, 'inst'))] ?? RECORDED[0]).file]
+    return d?.type === 'drums' && paramValue(d, 'kit') === ACOUSTIC_KIT_INDEX ? [ACOUSTIC_KIT] : []
+  })
+  await Promise.all([...new Set(files)].map((f) => recorded.load(f)))
+}
+
 export function createInstrument(ctx: BaseAudioContext, device: Device): InstrumentNode {
   if (device.type === 'drums') return createDrums(ctx, device)
   if (device.type === 'sampler') return createSampler(ctx, device)
+  if (device.type === 'recorded') return createRecorded(ctx, device)
   return createSynth(ctx, device)
 }

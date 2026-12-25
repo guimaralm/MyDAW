@@ -3,6 +3,7 @@ import {
   exportMidi, exportMix, exportStems, play, save, seek, stop, toggleLoop, togglePlay, toggleRecord,
 } from '../../actions'
 import { audioEngine } from '../../audio-engine/AudioEngine'
+import { useRecordedStore } from '../../audio-engine/devices/recorded'
 import { useWarpStore } from '../../audio-engine/warpCache'
 import { GRID_OPTIONS, formatBars, formatTime, noteName, parseTime } from '../../lib/music'
 import { SCALES } from '../../lib/scales'
@@ -94,6 +95,7 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { 
   const { bpm, beatsPerBar, swing, scale, setBpm, edit } = useProjectStore()
   const ui = useUiStore()
   const pending = useWarpStore((s) => s.pending)
+  const loading = useRecordedStore((s) => s.loading)
   const { past, future } = useHistory()
   const [exporting, setExporting] = useState('')
 
@@ -198,6 +200,7 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { 
           onChange={(launchQuantize) => setUi({ launchQuantize })}
         />
         <div className="ml-auto flex items-center gap-1.5">
+          {loading.length > 0 && <span className="animate-pulse whitespace-nowrap text-[var(--text)]">Loading {loading.length > 1 ? `${loading.length} instruments` : loading[0]}…</span>}
           {pending > 0 && <span className="animate-pulse whitespace-nowrap text-[var(--text)]">Warping {pending}…</span>}
           <Button size="sm" variant="ghost" active={ui.typingKeyboard} onClick={() => setUi({ typingKeyboard: !ui.typingKeyboard })} title="Play notes with the letter keys (M). Z / X change octave.">
             Keys {ui.typingKeyboard ? `C${ui.octave}` : ''}

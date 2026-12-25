@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { openProjectData } from '../../actions'
 import { EFFECT_DEFS, INSTRUMENT_DEFS } from '../../audio-engine/devices/params'
 import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../../audio-engine/devices/presets'
+import { RECORDED } from '../../audio-engine/devices/recorded'
 import { placeDevice } from '../../lib/deviceActions'
 import { setDragDevice, type DragDevice } from '../../lib/drag'
 import { EXAMPLE_SONGS, buildSong } from '../../lib/exampleSongs'
@@ -14,9 +15,10 @@ interface Item extends DragDevice {
   hint?: string
 }
 const SECTIONS: { title: string; items: Item[] }[] = [
-  { title: 'Instruments', items: Object.values(INSTRUMENT_DEFS).map((d) => ({ type: d.type, name: d.name, params: {}, hint: d.hint })) },
+  { title: 'Instruments', items: Object.values(INSTRUMENT_DEFS).filter((d) => d.type !== 'recorded').map((d) => ({ type: d.type, name: d.name, params: {}, hint: d.hint })) },
+  { title: 'Real instruments', items: RECORDED.map((r, inst) => ({ type: 'recorded', name: r.name, params: { inst }, hint: `${r.group}, recorded` })) },
   { title: 'Synth presets', items: SYNTH_PRESETS.map((p) => ({ type: 'synth', ...p })) },
-  { title: 'Drum kits', items: ['Nave', '808', '909', 'Hard'].map((k, i) => ({ type: 'drums', name: `Kit ${k}`, params: { kit: i } })) },
+  { title: 'Drum kits', items: INSTRUMENT_DEFS.drums.params[0].options!.map((k, i) => ({ type: 'drums', name: `Kit ${k}`, params: { kit: i } })) },
   { title: 'Effects', items: Object.values(EFFECT_DEFS).map((d) => ({ type: d.type, name: d.name, params: {}, hint: d.hint })) },
   { title: 'Effect presets', items: EFFECT_PRESETS },
 ]

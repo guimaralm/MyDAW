@@ -1,4 +1,5 @@
 import type { Device, EffectType, InstrumentType } from '../../types/project'
+import { RECORDED } from './recorded'
 
 export interface ParamDef {
   id: string
@@ -80,9 +81,9 @@ export const INSTRUMENT_DEFS: Record<InstrumentType, DeviceDef> = {
   drums: {
     type: 'drums',
     name: 'Drum Rack',
-    hint: '16 pads of synthesized drums, or drop in your own samples',
+    hint: '16 pads: synthesized kits, a recorded acoustic kit, or your own samples',
     params: [
-      choice('kit', 'Kit', ['Nave', '808', '909', 'Hard'], 0),
+      choice('kit', 'Kit', ['Nave', '808', '909', 'Hard', 'Acoustic'], 0),
       db('vol', 'Volume', -36, 6, -3),
     ],
   },
@@ -99,6 +100,19 @@ export const INSTRUMENT_DEFS: Record<InstrumentType, DeviceDef> = {
       secs('r', 'Release', 0.08),
       hz('cutoff', 'Cutoff', 20000),
       { id: 'res', label: 'Reso', min: 0, max: 24, def: 0 },
+      db('vol', 'Volume', -36, 12, 0),
+    ],
+  },
+  recorded: {
+    type: 'recorded',
+    name: 'Real Instruments',
+    hint: 'Recorded piano, guitars, basses, strings, winds and more',
+    params: [
+      choice('inst', 'Instrument', RECORDED.map((r) => r.name)),
+      hz('tone', 'Tone', 20000),
+      { id: 'dyn', label: 'Dynamics', min: 0, max: 1, def: 1, unit: '%' },
+      secs('a', 'Attack', 0.001, 2),
+      { id: 'r', label: 'Release', min: 0.1, max: 4, def: 1, unit: 'x', log: true },
       db('vol', 'Volume', -36, 12, 0),
     ],
   },
@@ -273,6 +287,6 @@ export function formatParam(def: ParamDef, v: number): string {
   if (def.unit === '%') return `${Math.round(v * 100)}%`
   if (def.unit === 'Hz') return v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 1 : 2)}k` : v < 20 ? v.toFixed(2) : `${v.toFixed(0)}Hz`
   if (def.unit === 's') return v < 1 ? `${(v * 1000).toFixed(v < 0.01 ? 1 : 0)}ms` : `${v.toFixed(2)}s`
-  const digits = def.unit === 'dB' || def.unit === ':1' ? 1 : Math.abs(v) < 10 && !Number.isInteger(v) ? 1 : 0
+  const digits = def.unit === 'dB' || def.unit === ':1' || def.unit === 'x' ? 1 : Math.abs(v) < 10 && !Number.isInteger(v) ? 1 : 0
   return `${v.toFixed(digits)}${def.unit ?? ''}`
 }
