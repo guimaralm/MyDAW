@@ -6,7 +6,8 @@
  * the link can send commands but cannot pose as the tab. Redis only sees a hash of that hash.
  *
  * Commands go in a stream, so a tab that is reconnecting misses none. Pub/sub says when to look,
- * which keeps an idle tab nearly free: Redis plans count commands.
+ * which keeps an idle tab nearly free: Redis plans count commands. Answers are kept for a minute
+ * too, because a message published while nobody is connected is gone for good.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { Redis } from 'ioredis'
@@ -17,6 +18,11 @@ const PRESENCE_S = 70
 /** The host stops a function at 300 s. Leave before that, on our own terms. */
 const LISTEN_MS = Number(process.env.RELAY_LISTEN_MS) || 270_000
 const ANSWER_MS = 240_000
+const KEEP_ANSWER_S = 60
+/** When to go and look for an answer nobody announced. The last one repeats. */
+const LOOK_AFTER_MS = [1000, 2000, 5000, 10_000]
+/** The host pauses idle instances, and their connections can die meanwhile without a word. */
+const DOZED_MS = 10_000
 
 export class RelayError extends Error {
   constructor(status, message) {
@@ -36,11 +42,30 @@ export const idFromSecret = (secret) => hash(hash(check(secret)))
 const url = () => process.env.KV_URL || process.env.REDIS_URL
 let clients = null
 const rooms = new Map()
+let usedAt = 0
+let checking = null
+
+const within = (ms, promise) => {
+  let timer
+  return Promise.race([promise, new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('Redis did not answer in time.')), ms)))]).finally(() => clearTimeout(timer))
+}
+
+/** After a pause, make sure the connections are really there, and replace them if not. */
+async function wakeRedis() {
+  const { main, sub } = redis()
+  const dozed = Date.now() - usedAt > DOZED_MS
+  usedAt = Date.now()
+  if (dozed && main.status === 'ready') {
+    checking ??= Promise.all([main, sub].map((c) => within(1500, c.ping()).catch(() => c.disconnect(true)))).finally(() => (checking = null))
+  }
+  await checking
+}
+
 function redis() {
   if (!url()) throw new RelayError(503, 'Remote control is not set up on this server.')
   if (!clients) {
-    const main = new Redis(url(), { maxRetriesPerRequest: 2 })
-    const sub = new Redis(url(), { maxRetriesPerRequest: null })
+    const main = new Redis(url(), { maxRetriesPerRequest: 2, commandTimeout: 10_000, disconnectTimeout: 200 })
+    const sub = new Redis(url(), { maxRetriesPerRequest: null, commandTimeout: 10_000, disconnectTimeout: 200 })
     main.on('error', (e) => console.error('redis:', e.message))
     sub.on('error', (e) => console.error('redis:', e.message))
     sub.on('message', (channel, message) => rooms.get(channel)?.forEach((fn) => fn(message)))
@@ -55,13 +80,19 @@ async function subscribe(channel, fn) {
   const room = rooms.get(channel) ?? new Set()
   room.add(fn)
   rooms.set(channel, room)
-  await sub.subscribe(channel)
-  return () => {
+  const stop = () => {
     room.delete(fn)
     if (room.size || rooms.get(channel) !== room) return
     rooms.delete(channel)
     sub.unsubscribe(channel).catch(() => {})
   }
+  try {
+    await sub.subscribe(channel)
+  } catch (e) {
+    stop()
+    throw e
+  }
+  return stop
 }
 
 const inbox = (id) => `mydaw:in:${id}`
@@ -80,6 +111,7 @@ async function post(id, message) {
 
 /** Send one command to the tab and wait for what it says. */
 export async function sendToTab(id, name, args) {
+  await wakeRedis()
   const { main } = redis()
   if (!(await main.exists(presence(id)))) {
     throw new Error('MyDAW isn\'t connected. Ask the user to open MyDAW, click "Assistant" and turn on "From anywhere". If it is already on, this link was replaced and they need to copy the new one.')
@@ -88,32 +120,47 @@ export async function sendToTab(id, name, args) {
   let settle
   const answer = new Promise((resolve, reject) => (settle = { resolve, reject }))
   answer.catch(() => {})
-  const stop = await subscribe(answerTo(id, call), (text) => {
+  const take = (text) => {
     const { result, error } = JSON.parse(text)
     if (error !== undefined) settle.reject(new Error(String(error)))
     else settle.resolve(result)
-  })
+  }
+  const stop = await subscribe(answerTo(id, call), take)
   const until = Date.now() + ANSWER_MS
-  const watch = setInterval(async () => {
-    if (Date.now() > until) settle.reject(new Error('MyDAW took too long to answer. If you were measuring or exporting, try fewer bars.'))
-    else if ((await main.exists(presence(id)).catch(() => 1)) === 0) settle.reject(new Error('MyDAW was closed before it answered. Look at the project before trying again: the change may have been made.'))
-  }, 10_000)
+  let timer
+  const look = async (turn) => {
+    try {
+      const text = await main.get(answerTo(id, call))
+      if (text) return take(text)
+      if (Date.now() > until) return settle.reject(new Error('MyDAW took too long to answer. If you were measuring or exporting, try fewer bars.'))
+      if ((await main.exists(presence(id))) === 0) return settle.reject(new Error('MyDAW was closed before it answered. Look at the project before trying again: the change may have been made.'))
+    } catch {
+      // Redis is away for a moment. Look again.
+      if (Date.now() > until) return settle.reject(new Error('Lost the connection to MyDAW. Look at the project before trying again: the change may have been made.'))
+    }
+    if (timer) timer = setTimeout(look, LOOK_AFTER_MS[Math.min(turn, LOOK_AFTER_MS.length - 1)], turn + 1)
+  }
   try {
     await post(id, { call, name, args, until })
+    timer = setTimeout(look, LOOK_AFTER_MS[0], 1)
     return await answer
   } finally {
-    clearInterval(watch)
+    clearTimeout(timer)
+    timer = null
     stop()
   }
 }
 
 export async function answerFromTab(id, { call, result, error }) {
   if (typeof call !== 'string' || !/^[\w-]{36}$/.test(call)) throw new RelayError(400, 'Which command is this for?')
-  await redis().main.publish(answerTo(id, call), JSON.stringify(error === undefined ? { result: result ?? null } : { error }))
+  await wakeRedis()
+  const text = JSON.stringify(error === undefined ? { result: result ?? null } : { error })
+  await redis().main.multi().set(answerTo(id, call), text, 'EX', KEEP_ANSWER_S).publish(answerTo(id, call), text).exec()
 }
 
 /** The tab is closing or was switched off. */
 export async function leave(id, tab) {
+  await wakeRedis()
   const { main } = redis()
   if ((await main.get(presence(id))) === tab) await main.del(presence(id))
   await post(id, { bye: tab })
@@ -124,6 +171,7 @@ export async function leave(id, tab) {
  * is a new tab, which takes over from whichever was listening.
  */
 export async function listen(id, tab, cursor) {
+  await wakeRedis()
   const { main } = redis()
   let wake = () => {}
   let rung = false
