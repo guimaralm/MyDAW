@@ -27,7 +27,7 @@ function Way({ title, status, good, enabled, primary, onToggle, children }: { ti
       <div className="flex items-center justify-between gap-4">
         <div>
           <h3 className="font-semibold text-[var(--text)]">{title}</h3>
-          <p role="status" className={good ? 'text-[#3ecf8e]' : ''}>{status}</p>
+          <p role="status" className={good ? 'text-[var(--text)]' : ''}>{status}</p>
         </div>
         <Button className="shrink-0" variant={primary && !enabled ? 'primary' : 'default'} onClick={onToggle}>{enabled ? 'Turn off' : 'Turn on'}</Button>
       </div>

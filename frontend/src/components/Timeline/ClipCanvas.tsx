@@ -40,7 +40,7 @@ export function ClipCanvas({ clip, bpm, color, pps, height, viewLeft, viewRight 
     if (!ctx) return
     ctx.scale(dpr, dpr)
     ctx.clearRect(0, 0, width, height)
-    ctx.fillStyle = muted ? '#5a5a63' : color
+    ctx.fillStyle = muted ? '#5c5c5c' : color
     ctx.globalAlpha = muted ? 0.5 : 0.95
 
     if (midi) {

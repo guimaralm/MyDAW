@@ -10,7 +10,7 @@ import { faderToNorm, formatDb, normToFader } from '../../lib/automationTargets'
 import { uid } from '../../lib/clipOps'
 import { placeDevice } from '../../lib/deviceActions'
 import { getDragDevice, isDroppable } from '../../lib/drag'
-import { describeTrack } from '../../lib/stemColors'
+import { trackTone } from '../../lib/stemColors'
 import { useAnimationFrame } from '../../lib/useAnimationFrame'
 import { useMasteringStore } from '../../stores/masteringStore'
 import { startCoalescedDrag, useProjectStore } from '../../stores/projectStore'
@@ -19,6 +19,8 @@ import type { Scene, SessionClip, Track } from '../../types/project'
 import { Button } from '../ui/Button'
 import { EditableText } from '../ui/EditableText'
 import { Knob } from '../ui/Knob'
+import { Range } from '../ui/Range'
+import { Icon } from '../ui/Icon'
 import { Meter } from '../ui/Meter'
 import { TrackToggles, trackMenu } from '../Timeline/TrackHeader'
 
@@ -31,13 +33,13 @@ function Progress({ trackId }: { trackId: string }) {
   useAnimationFrame(() => {
     if (ref.current) ref.current.style.width = `${audioEngine.sessionProgress(trackId) * 100}%`
   })
-  return <div ref={ref} className="pointer-events-none absolute bottom-0 left-0 h-[3px] bg-white/80" />
+  return <div ref={ref} className="pointer-events-none absolute bottom-0 left-0 h-[3px] bg-black/70" />
 }
 
 function Slot({ track, scene, clip }: { track: Track; scene: Scene; clip?: SessionClip }) {
   const { session, selectedClipId, isPlaying } = useUiStore()
   const [over, setOver] = useState(false)
-  const color = track.color ?? describeTrack(track.name).color
+  const color = trackTone(track)
   const playing = !!clip && session.playing[track.id] === clip.id && isPlaying
   const queued = !!clip && session.queued[track.id] === clip.id
 
@@ -102,16 +104,16 @@ function Slot({ track, scene, clip }: { track: Track; scene: Scene; clip?: Sessi
           e.preventDefault()
           setUi({ menu: { x: e.clientX, y: e.clientY, items: menu } })
         }}
-        className={`relative flex h-full items-center overflow-hidden rounded-[4px] ${selectedClipId === clip.id ? 'ring-2 ring-white' : ''} ${clip.muted ? 'opacity-50' : ''}`}
+        className={`relative flex h-full items-center overflow-hidden rounded-md ${selectedClipId === clip.id ? 'outline outline-2 -outline-offset-2 outline-white ring-2 ring-inset ring-black' : ''} ${clip.muted ? 'opacity-50' : ''}`}
         style={{ background: over ? 'var(--accent)' : color }}
       >
         <button
           type="button"
           aria-label={`Launch ${clip.name ?? track.name}`}
           onClick={() => launchClip(clip)}
-          className={`grid h-full w-6 shrink-0 place-items-center text-[10px] hover:bg-black/25 ${queued ? 'animate-pulse bg-black/40 text-white' : playing ? 'bg-black/50 text-[#7ee0a1]' : 'text-black/80'}`}
+          className={`grid h-full w-6 shrink-0 place-items-center text-[10px] hover:bg-black/25 ${queued ? 'animate-pulse bg-black/40 text-white' : playing ? 'bg-black/50 text-white' : 'text-black/80'}`}
         >
-          ▶
+          <Icon name="play" size={12} />
         </button>
         <button
           type="button"
@@ -141,8 +143,8 @@ function moveSlot(clipId: string, track: Track, sceneId: string, copy: boolean) 
 function Fader({ value, onChange, meterId, label }: { value: number; onChange: (v: number) => void; meterId: string; label: string }) {
   return (
     <div className="flex h-[132px] justify-center gap-2">
-      <input
-        type="range"
+      <Range
+        vertical
         min={0}
         max={1}
         step={0.002}
@@ -153,7 +155,6 @@ function Fader({ value, onChange, meterId, label }: { value: number; onChange: (
         onChange={(e) => onChange(normToFader(Number(e.target.value)))}
         onDoubleClick={() => onChange(1)}
         className="h-full w-5"
-        style={{ writingMode: 'vertical-lr', direction: 'rtl', accentColor: 'var(--slider)' }}
       />
       <Meter trackId={meterId} vertical className="h-full w-2.5" />
     </div>
@@ -194,7 +195,7 @@ export function SessionView() {
   const returns = tracks.filter((t) => t.kind === 'return')
 
   const head = (track: Track) => {
-    const color = track.color ?? describeTrack(track.name).color
+    const color = trackTone(track)
     return (
       <div
         onClick={() => setUi({ selectedTrackId: track.id })}
@@ -203,8 +204,8 @@ export function SessionView() {
           e.preventDefault()
           setUi({ selectedTrackId: track.id, menu: { x: e.clientX, y: e.clientY, items: trackMenu(track) } })
         }}
-        className="sticky top-0 z-10 flex h-8 cursor-default items-center border-b border-black/40 px-2 text-[11px] font-semibold"
-        style={{ background: selectedTrackId === track.id ? color : `color-mix(in srgb, ${color} 55%, #14161d)`, color: selectedTrackId === track.id ? '#111' : '#fff' }}
+        className={`sticky top-0 z-10 flex h-8 cursor-default items-center border-b border-[var(--border)] px-2 text-[11px] font-semibold ${selectedTrackId === track.id ? 'bg-[var(--bg-raised-hover)]' : 'bg-[var(--bg-panel)] text-[var(--text-dim)]'}`}
+        style={{ boxShadow: `inset 0 2px ${color}` }}
       >
         <EditableText value={track.name} onChange={(name) => updateTrack(track.id, { name })} className="flex-1" />
       </div>
@@ -255,12 +256,12 @@ export function SessionView() {
             <div className="mt-auto border-t border-[var(--border)]"><Strip track={track} returns={returns} /></div>
           </div>
         ))}
-        <div className="flex flex-col border-l border-[var(--border-strong)] bg-[var(--bg-panel)]" style={{ width: 128, minHeight: 'max-content' }}>
+        <div className="flex flex-col border-l border-[var(--border)] bg-[var(--bg-panel)]" style={{ width: 128, minHeight: 'max-content' }}>
           <button
             type="button"
             onClick={() => setUi({ selectedTrackId: 'master' })}
             onDoubleClick={() => setUi({ selectedTrackId: 'master', detail: 'devices' })}
-            className={`sticky top-0 z-10 h-8 shrink-0 border-b border-black/40 px-2 text-left text-[11px] font-semibold ${selectedTrackId === 'master' ? 'bg-white text-black' : 'bg-[var(--border-strong)]'}`}
+            className={`sticky top-0 z-10 h-8 shrink-0 border-b border-[var(--border)] px-2 text-left text-[11px] font-semibold ${selectedTrackId === 'master' ? 'bg-[var(--bg-raised-hover)]' : 'bg-[var(--bg-panel)] text-[var(--text-dim)]'}`}
           >
             Master
           </button>
@@ -286,7 +287,7 @@ export function SessionView() {
                 ] } })
               }}
             >
-              <button type="button" aria-label={`Launch scene ${scene.name}`} title="Launch the whole row" onClick={() => launchScene(scene.id)} className="grid h-full w-7 place-items-center text-[10px] text-[var(--text-dim)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]">▶</button>
+              <button type="button" aria-label={`Launch scene ${scene.name}`} title="Launch the whole row" onClick={() => launchScene(scene.id)} className="grid h-full w-7 place-items-center text-[10px] text-[var(--text-dim)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]"><Icon name="play" size={12} /></button>
               <EditableText value={scene.name} className="flex-1 text-[11px]" onChange={(name) => edit((p) => ({ scenes: p.scenes.map((s) => (s.id === scene.id ? { ...s, name } : s)) }))} />
             </div>
           ))}

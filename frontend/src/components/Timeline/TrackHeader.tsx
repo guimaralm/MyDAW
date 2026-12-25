@@ -1,13 +1,15 @@
 import { memo } from 'react'
 import { bounceTrack } from '../../actions'
 import { automationTargets, faderToNorm, formatDb, normToFader } from '../../lib/automationTargets'
-import { TRACK_COLORS, describeTrack } from '../../lib/stemColors'
+import { TRACK_COLORS, describeTrack, trackTone } from '../../lib/stemColors'
 import { projectData, startCoalescedDrag, useProjectStore } from '../../stores/projectStore'
 import { setUi, useUiStore, type MenuItem } from '../../stores/uiStore'
 import type { Track } from '../../types/project'
 import { EditableText } from '../ui/EditableText'
+import { Icon } from '../ui/Icon'
 import { Meter } from '../ui/Meter'
 import { MiniButton } from '../ui/MiniButton'
+import { Range } from '../ui/Range'
 import { Select } from '../ui/Select'
 
 export function trackMenu(track: Track): MenuItem[] {
@@ -24,7 +26,7 @@ export function trackMenu(track: Track): MenuItem[] {
   }
   const color = track.color ?? describeTrack(track.name).color
   items.push(
-    { label: 'Next colour', onClick: () => s.updateTrack(track.id, { color: TRACK_COLORS[(TRACK_COLORS.indexOf(color) + 1) % TRACK_COLORS.length] }) },
+    { label: 'Next shade', onClick: () => s.updateTrack(track.id, { color: TRACK_COLORS[(TRACK_COLORS.indexOf(color) + 1) % TRACK_COLORS.length] }) },
     { label: 'Delete track', onClick: () => s.removeTrack(track.id), danger: true },
   )
   return items
@@ -35,18 +37,18 @@ export function TrackToggles({ track }: { track: Track }) {
   const update = useProjectStore((s) => s.updateTrack)
   return (
     <>
-      <MiniButton on={track.muted} title="Mute" color="var(--warn)" dark onClick={() => update(track.id, { muted: !track.muted })}>
+      <MiniButton on={track.muted} title="Mute" onClick={() => update(track.id, { muted: !track.muted })}>
         M
       </MiniButton>
       {track.kind !== 'return' && (
         <>
-          <MiniButton on={track.soloed} title="Solo" color="#58b7ff" dark onClick={() => update(track.id, { soloed: !track.soloed })}>
+          <MiniButton on={track.soloed} title="Solo" onClick={() => update(track.id, { soloed: !track.soloed })}>
             S
           </MiniButton>
           <MiniButton
             on={track.armed}
             title={track.kind === 'midi' ? 'Arm to record notes' : 'Arm to record the microphone'}
-            color="var(--danger)"
+            danger
             onClick={() => update(track.id, { armed: !track.armed })}
           >
             ●
@@ -59,7 +61,7 @@ export function TrackToggles({ track }: { track: Track }) {
 
 function TrackHeaderImpl({ track, silenced, height, automationHeight }: { track: Track; silenced: boolean; height: number; automationHeight: number }) {
   const described = describeTrack(track.name)
-  const color = track.color ?? described.color
+  const color = trackTone(track)
   const selected = useUiStore((s) => s.selectedTrackId === track.id)
   const target = useUiStore((s) => s.automationOpen[track.id])
   const { updateTrack, removeAutomation } = useProjectStore.getState()
@@ -86,8 +88,8 @@ function TrackHeaderImpl({ track, silenced, height, automationHeight }: { track:
       className={`relative border-b border-r border-[var(--border)] ${selected ? 'bg-[var(--bg-raised)]' : 'bg-[var(--bg-panel)]'}`}
       style={{ height: height + automationHeight }}
     >
-      {/* Colour spine ties the lane header to its clips. */}
-      <div className="absolute left-0 top-0 h-full w-[4px]" style={{ background: color }} />
+      {/* A spine ties the lane header to its clips. */}
+      <div className="absolute left-0 top-0 h-full w-[3px]" style={{ background: color }} />
       <div className={`flex flex-col justify-center gap-1.5 pl-3 pr-2 ${silenced ? 'opacity-55' : ''}`} style={{ height }}>
         <div className="flex items-center gap-1">
           <EditableText
@@ -101,8 +103,7 @@ function TrackHeaderImpl({ track, silenced, height, automationHeight }: { track:
           <TrackToggles track={track} />
         </div>
         <div className="flex items-center gap-1.5">
-          <input
-            type="range"
+          <Range
             min={0}
             max={1}
             step={0.002}
@@ -117,12 +118,11 @@ function TrackHeaderImpl({ track, silenced, height, automationHeight }: { track:
               updateTrack(track.id, { volume: 1 })
             }}
             className="w-full"
-            style={{ accentColor: color }}
             aria-label={`${track.name} volume`}
             title="Volume (double-click for 0 dB)"
           />
           <span className="tnum w-8 shrink-0 text-right text-[10px] text-[var(--text-dim)]">{formatDb(track.volume)}</span>
-          <MiniButton on={!!target} title="Show automation" color="var(--accent)" onClick={() => setTarget(target ? null : 'volume')}>
+          <MiniButton on={!!target} title="Show automation" onClick={() => setTarget(target ? null : 'volume')}>
             A
           </MiniButton>
         </div>
@@ -145,7 +145,7 @@ function TrackHeaderImpl({ track, silenced, height, automationHeight }: { track:
               className="px-1 text-[var(--text-faint)] hover:text-[var(--danger)]"
               onClick={() => removeAutomation(track.id, target)}
             >
-              ✕
+              <Icon name="close" size={12} />
             </button>
           )}
         </div>

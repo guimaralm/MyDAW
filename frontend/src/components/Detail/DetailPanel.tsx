@@ -4,6 +4,7 @@ import { clamp } from '../../lib/music'
 import { useProjectStore } from '../../stores/projectStore'
 import { setUi, useUiStore } from '../../stores/uiStore'
 import { Button } from '../ui/Button'
+import { Icon } from '../ui/Icon'
 import { EditableText } from '../ui/EditableText'
 import { AudioClipEditor } from './AudioClipEditor'
 import { DeviceChain } from './DeviceChain'
@@ -23,7 +24,7 @@ export function DetailPanel() {
   const shown = detail === 'clip' && clip && clipTrack ? 'clip' : 'devices'
 
   return (
-    <section className="relative flex shrink-0 flex-col border-t border-[var(--border-strong)] bg-[var(--bg-panel)]" style={{ height, maxHeight: '60vh' }}>
+    <section className="relative flex shrink-0 flex-col border-t border-[var(--border)] bg-[var(--bg-panel)]" style={{ height, maxHeight: '60vh' }}>
       <div
         className="absolute -top-1 z-40 h-2 w-full cursor-ns-resize"
         title="Drag to resize"
@@ -37,7 +38,7 @@ export function DetailPanel() {
             <EditableText value={clip.name ?? clipTrack.name} onChange={(name) => updateClip(clip.id, { name })} />
           ) : isMaster ? 'Master' : (track?.name ?? '')}
         </span>
-        <button type="button" aria-label="Close panel" title="Close" className="ml-auto px-2 text-[var(--text-faint)] hover:text-[var(--text)]" onClick={() => setUi({ detail: null })}>✕</button>
+        <button type="button" aria-label="Close panel" title="Close" className="ml-auto px-2 text-[var(--text-faint)] hover:text-[var(--text)]" onClick={() => setUi({ detail: null })}><Icon name="close" size={14} /></button>
       </div>
       {shown === 'clip' && clip && clipTrack ? (
         clip.midi ? <NoteEditor key={clip.id} clip={clip} track={clipTrack} /> : <AudioClipEditor key={clip.id} clip={clip} track={clipTrack} />

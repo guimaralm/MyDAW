@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { Icon } from '../ui/Icon'
 
 export function Dialog({ title, onClose, children, width = 'max-w-md' }: { title: string; onClose: () => void; children: React.ReactNode; width?: string }) {
   useEffect(() => {
@@ -16,12 +17,12 @@ export function Dialog({ title, onClose, children, width = 'max-w-md' }: { title
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`flex max-h-full w-full flex-col ${width} rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-5 shadow-2xl`}
+        className={`flex max-h-full w-full flex-col ${width} rounded-2xl border border-[var(--border)] bg-[var(--bg-panel)] p-5 shadow-2xl`}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold">{title}</h2>
-          <button type="button" aria-label="Close" onClick={onClose} className="text-[var(--text-faint)] hover:text-[var(--text)]">✕</button>
+          <h2 className="text-base font-semibold">{title}</h2>
+          <button type="button" aria-label="Close" onClick={onClose} className="-mr-1 rounded-lg p-1.5 text-[var(--text-dim)] hover:bg-[var(--bg-raised)] hover:text-[var(--text)]"><Icon name="close" /></button>
         </div>
         <div className="min-h-0 overflow-y-auto">{children}</div>
       </div>

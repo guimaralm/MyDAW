@@ -80,8 +80,8 @@ export function Knob({ def, value, onChange, color = 'var(--accent)', size = 30,
         onKeyDown={handleKey}
       >
         <title>{`${def.label}: ${text} — drag to change, double-click to reset`}</title>
-        <path d={arc(START, START + SWEEP, 13)} stroke="var(--border-strong)" strokeWidth="3" fill="none" strokeLinecap="round" />
-        {Math.abs(angle - from) > 1 && <path d={arc(from, angle, 13)} stroke={color} strokeWidth="3" fill="none" strokeLinecap="round" />}
+        <path d={arc(START, START + SWEEP, 13)} stroke="var(--border-strong)" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+        {Math.abs(angle - from) > 1 && <path d={arc(from, angle, 13)} stroke={color} strokeWidth="2.5" fill="none" strokeLinecap="round" />}
         <circle cx="16" cy="16" r="9" fill="var(--bg-raised-hover)" />
         <line x1="16" y1="14" x2="16" y2="7.5" stroke="var(--text)" strokeWidth="2" strokeLinecap="round" transform={`rotate(${angle} 16 16)`} />
         {automated && <circle cx="28" cy="4" r="3" fill="var(--danger)" />}

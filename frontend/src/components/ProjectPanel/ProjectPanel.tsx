@@ -4,6 +4,7 @@ import { deleteProject, listProjects, type ProjectRecord } from '../../services/
 import { toast, useUiStore } from '../../stores/uiStore'
 import { Dialog } from '../Shell/Dialog'
 import { Button } from '../ui/Button'
+import { Icon } from '../ui/Icon'
 
 export function ProjectPanel({ onClose }: { onClose: () => void }) {
   const current = useUiStore((s) => s.project)
@@ -40,7 +41,7 @@ export function ProjectPanel({ onClose }: { onClose: () => void }) {
             onChange={(e) => setName(e.target.value)}
             placeholder={current ? `Save "${current.name}" as…` : 'Name this project'}
             aria-label="Project name"
-            className="min-w-0 flex-1 rounded-md bg-[var(--bg-app)] px-2.5 py-1.5 text-xs placeholder:text-[var(--text-faint)] focus:outline focus:outline-1 focus:outline-[var(--accent)]"
+            className="min-w-0 flex-1 rounded-lg bg-[var(--bg-app)] px-2.5 py-1.5 text-xs placeholder:text-[var(--text-faint)] focus:outline focus:outline-1 focus:outline-[var(--accent)]"
           />
           <Button variant="primary" type="submit" disabled={busy || !name.trim()}>{busy ? 'Saving…' : 'Save'}</Button>
         </form>
@@ -60,7 +61,7 @@ export function ProjectPanel({ onClose }: { onClose: () => void }) {
                   title="Delete project"
                   onClick={() => window.confirm(`Delete "${p.name}"? This can't be undone.`) && void run(async () => { await deleteProject(p.id); refresh() })}
                 >
-                  ✕
+                  <Icon name="close" size={14} />
                 </Button>
               </li>
             ))}

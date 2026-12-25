@@ -8,12 +8,12 @@ export function AssistantButton({ onClick }: { onClick: () => void }) {
   const remote = useRelayStore((s) => s.status)
   const { lastAction } = useLastAction()
   const dot =
-    local === 'connected' || remote === 'ready' ? 'bg-[#3ecf8e]'
-    : local === 'searching' || remote === 'connecting' || remote === 'offline' ? 'animate-pulse bg-[var(--warn)]'
+    local === 'connected' || remote === 'ready' ? 'bg-white'
+    : local === 'searching' || remote === 'connecting' || remote === 'offline' ? 'animate-pulse bg-[var(--text-faint)]'
     : local === 'off' && remote === 'off' ? null
     : 'bg-[var(--danger)]'
   return (
-    <Button size="sm" onClick={onClick} title={lastAction ? `Assistant. Last change: ${lastAction}` : 'Let an AI assistant control this project'}>
+    <Button variant="ghost" size="sm" onClick={onClick} title={lastAction ? `Assistant. Last change: ${lastAction}` : 'Let an AI assistant control this project'}>
       <span className="flex items-center gap-1.5">
         {dot && <span className={`h-1.5 w-1.5 rounded-full ${dot}`} />}
         Assistant

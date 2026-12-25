@@ -12,6 +12,7 @@ import { setUi, toast, useUiStore } from '../../stores/uiStore'
 import { connectMidiInputs } from '../../useKeyboard'
 import { Button, ToolbarDivider } from '../ui/Button'
 import { AssistantButton } from './AssistantButton'
+import { Icon } from '../ui/Icon'
 import { NumberBox } from '../ui/NumberBox'
 import { Select } from '../ui/Select'
 
@@ -21,6 +22,7 @@ function TapTempo() {
   const taps = useRef<number[]>([])
   return (
     <Button
+      variant="ghost"
       size="sm"
       title="Tap along to set the tempo"
       onClick={() => {
@@ -53,7 +55,7 @@ function Clock() {
     setDraft(null)
   }
   return (
-    <div className="flex items-center gap-2 rounded-md bg-[var(--bg-app)] px-2.5 py-1">
+    <div className="flex items-center gap-2 rounded-lg bg-[var(--bg-app)] px-3 py-1.5">
       <span ref={bars} data-testid="position" className="tnum w-14 text-[13px] font-medium">1.1.1</span>
       {draft === null ? (
         <button ref={time} type="button" className="tnum w-11 text-left text-[11px] text-[var(--text-dim)] hover:text-[var(--text)]" title="Click to type a time" onClick={() => setDraft(formatTime(audioEngine.getCurrentTime()))}>0:00.0</button>
@@ -114,51 +116,52 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { 
         <Button variant="ghost" onClick={onProjects} title="Projects" className="max-w-[180px]">
           <span className="truncate font-semibold text-[var(--text)]">{ui.project?.name ?? 'MyDAW'}</span>
         </Button>
-        <Button size="sm" onClick={() => void handleSave()} title="Save (⌘S)">Save</Button>
+        <Button variant="ghost" size="sm" onClick={() => void handleSave()} title="Save (⌘S)">Save</Button>
         <ToolbarDivider />
-        <Button variant="ghost" size="sm" disabled={!past} onClick={undo} title="Undo (⌘Z)" aria-label="Undo">↺</Button>
-        <Button variant="ghost" size="sm" disabled={!future} onClick={redo} title="Redo (⇧⌘Z)" aria-label="Redo">↻</Button>
+        <Button variant="ghost" size="sm" disabled={!past} onClick={undo} title="Undo (⌘Z)" aria-label="Undo"><Icon name="undo" /></Button>
+        <Button variant="ghost" size="sm" disabled={!future} onClick={redo} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon name="redo" /></Button>
         <ToolbarDivider />
 
         <NumberBox value={bpm} min={20} max={400} digits={Number.isInteger(bpm) ? 0 : 2} title="Tempo (drag, or click to type)" className="w-14" onChange={setBpm} />
         <TapTempo />
         <Select value={beatsPerBar} title="Beats per bar" options={[2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: `${n}/4` }))} onChange={(n) => edit(() => ({ beatsPerBar: n }))} />
-        <Button size="sm" active={ui.metronome} onClick={() => setUi({ metronome: !ui.metronome })} title="Metronome; also counts in before recording">Click</Button>
+        <Button size="sm" variant="ghost" active={ui.metronome} onClick={() => setUi({ metronome: !ui.metronome })} title="Metronome; also counts in before recording">Click</Button>
 
         <div className="mx-auto flex items-center gap-1.5 px-2">
-          <Button variant="ghost" onClick={() => (ui.isPlaying ? seek(0) : stop())} title="Back to start (Home)" aria-label="Back to start">⏮</Button>
-          <Button variant="primary" onClick={togglePlay} title="Play / pause (Space)" aria-label={ui.isPlaying ? 'Pause' : 'Play'} className="w-11">{ui.isPlaying ? '❚❚' : '▶'}</Button>
-          <Button onClick={stop} title="Stop" aria-label="Stop">■</Button>
+          <Button variant="ghost" onClick={() => (ui.isPlaying ? seek(0) : stop())} title="Back to start (Home)" aria-label="Back to start"><Icon name="start" /></Button>
+          <Button variant="primary" onClick={togglePlay} title="Play / pause (Space)" aria-label={ui.isPlaying ? 'Pause' : 'Play'} className="w-8 !rounded-full !px-0"><Icon name={ui.isPlaying ? 'pause' : 'play'} /></Button>
+          <Button variant="ghost" onClick={stop} title="Stop" aria-label="Stop"><Icon name="stop" /></Button>
           <Button
+            variant="ghost"
             onClick={() => void toggleRecord()}
             title="Record (R)"
             aria-label="Record"
             aria-pressed={ui.isRecording}
-            className={ui.isRecording ? 'animate-pulse !bg-[var(--danger)] !text-white' : '!text-[var(--danger)]'}
+            className={ui.isRecording ? 'animate-pulse !px-2.5 !bg-[var(--danger)] !text-white' : '!px-2.5 !text-[var(--danger)]'}
           >
-            ●
+            <Icon name="record" />
           </Button>
-          <Button active={ui.loop.enabled} onClick={toggleLoop} title="Loop (⌘L)">Loop</Button>
+          <Button variant="ghost" active={ui.loop.enabled} onClick={toggleLoop} title="Loop (⌘L)">Loop</Button>
           <Clock />
           {ui.session.overridden.length > 0 && (
-            <Button size="sm" onClick={() => { audioEngine.backToArrangement(); if (!audioEngine.isPlaying()) play() }} title="Session clips are playing instead of the arrangement. Click to return to it." className="!bg-[var(--warn)] !text-black">
+            <Button size="sm" onClick={() => { audioEngine.backToArrangement(); if (!audioEngine.isPlaying()) play() }} title="Session clips are playing instead of the arrangement. Click to return to it." variant="primary">
               Back to Arrangement
             </Button>
           )}
         </div>
 
-        <div className="flex rounded-md bg-[var(--bg-app)] p-0.5" role="tablist" title="Switch view (Tab)">
+        <div className="flex rounded-lg bg-[var(--bg-app)] p-0.5" role="tablist" title="Switch view (Tab)">
           {(['session', 'arrangement'] as const).map((v) => (
-            <button key={v} type="button" role="tab" aria-selected={ui.view === v} onClick={() => setUi({ view: v })} className={`rounded px-2.5 py-1 text-[11px] capitalize ${ui.view === v ? 'bg-[var(--bg-raised-hover)] text-[var(--text)]' : 'text-[var(--text-dim)]'}`}>
+            <button key={v} type="button" role="tab" aria-selected={ui.view === v} onClick={() => setUi({ view: v })} className={`rounded-md px-2.5 py-1 text-[11px] capitalize ${ui.view === v ? 'bg-[var(--bg-raised-hover)] text-[var(--text)]' : 'text-[var(--text-dim)]'}`}>
               {v}
             </button>
           ))}
         </div>
-        <Button size="sm" active={ui.masteringOpen} onClick={() => setUi({ masteringOpen: !ui.masteringOpen })}>Mastering</Button>
+        <Button size="sm" variant="ghost" active={ui.masteringOpen} onClick={() => setUi({ masteringOpen: !ui.masteringOpen })}>Mastering</Button>
         <Select
           value=""
           title="Export"
-          className="!bg-[var(--accent)] !text-white"
+          className="w-[92px] font-medium !text-[var(--text)] hover:!bg-[var(--bg-raised-hover)]"
           options={[
             { value: '', label: exporting || 'Export' }, { value: 'wav', label: 'Mix as WAV' }, { value: 'mp3', label: 'Mix as MP3' },
             { value: 'stems', label: 'One WAV per track' }, { value: 'midi', label: 'MIDI file' },
@@ -174,9 +177,9 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { 
       </div>
 
       <div className="flex h-9 items-center gap-1.5 overflow-x-auto border-t border-[var(--border)] px-3 text-[11px] text-[var(--text-dim)]">
-        <Button size="sm" active={ui.browserOpen} onClick={() => setUi({ browserOpen: !ui.browserOpen })}>Browser</Button>
+        <Button size="sm" variant="ghost" active={ui.browserOpen} onClick={() => setUi({ browserOpen: !ui.browserOpen })}>Browser</Button>
         <ToolbarDivider />
-        <Button size="sm" active={ui.snap} onClick={() => setUi({ snap: !ui.snap })} title="Snap to the grid">Snap</Button>
+        <Button size="sm" variant="ghost" active={ui.snap} onClick={() => setUi({ snap: !ui.snap })} title="Snap to the grid">Snap</Button>
         <Select value={ui.grid} title="Grid size" options={[{ value: 0, label: 'Auto grid' }, ...GRID_OPTIONS.map((g) => ({ value: g.beats, label: g.label }))]} onChange={(grid) => setUi({ grid })} />
         <ToolbarDivider />
         <span>Swing</span>
@@ -194,11 +197,11 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { 
         />
         <div className="ml-auto flex items-center gap-1.5">
           <AssistantButton onClick={onAssistant} />
-          {pending > 0 && <span className="animate-pulse whitespace-nowrap text-[var(--warn)]">Warping {pending}…</span>}
-          <Button size="sm" active={ui.typingKeyboard} onClick={() => setUi({ typingKeyboard: !ui.typingKeyboard })} title="Play notes with the letter keys (M). Z / X change octave.">
+          {pending > 0 && <span className="animate-pulse whitespace-nowrap text-[var(--text)]">Warping {pending}…</span>}
+          <Button size="sm" variant="ghost" active={ui.typingKeyboard} onClick={() => setUi({ typingKeyboard: !ui.typingKeyboard })} title="Play notes with the letter keys (M). Z / X change octave.">
             Keys {ui.typingKeyboard ? `C${ui.octave}` : ''}
           </Button>
-          <Button size="sm" onClick={() => void connectMidiInputs()} title="Use a MIDI keyboard">MIDI in</Button>
+          <Button variant="ghost" size="sm" onClick={() => void connectMidiInputs()} title="Use a MIDI keyboard">MIDI in</Button>
         </div>
       </div>
     </header>

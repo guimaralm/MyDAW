@@ -6,6 +6,7 @@ import { trackPointer } from '../../lib/drag'
 import { adaptiveGrid, clamp, isBlackKey, noteName } from '../../lib/music'
 import { inScale } from '../../lib/scales'
 import { useAnimationFrame } from '../../lib/useAnimationFrame'
+import { trackTone } from '../../lib/stemColors'
 import { useProjectStore } from '../../stores/projectStore'
 import { useUiStore } from '../../stores/uiStore'
 import type { Clip, Note, SessionClip, Track } from '../../types/project'
@@ -250,6 +251,7 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
     }
   }
 
+  const tone = trackTone(track)
   const rows = []
   for (let pitch = TOP; pitch >= BOTTOM; pitch--) {
     const lit = !isDrums && scale.name !== 'Chromatic' && inScale(pitch, scale)
@@ -260,7 +262,7 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
         className="absolute left-0 border-b border-black/40"
         style={{
           top: RULER_H + (TOP - pitch) * ROW_H, height: ROW_H, width: KEY_W + contentWidth,
-          background: isRoot ? 'rgba(168,85,247,0.17)' : lit ? 'rgba(168,85,247,0.07)' : isBlackKey(pitch) ? '#0c0e13' : '#12151c',
+          background: isRoot ? '#262626' : lit ? '#1a1a1a' : isBlackKey(pitch) ? '#0f0f0f' : '#151515',
         }}
       />,
     )
@@ -281,7 +283,7 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
           trackPointer(() => {}, () => audioEngine.noteOff(track.id, pitch))
         }}
         className={`absolute left-0 w-full truncate border-b border-black/30 pr-1 text-right text-[9px] leading-[13px] ${
-          isBlackKey(pitch) ? 'bg-[#22262f] text-[#98a0ae] hover:bg-[#3a4050]' : 'bg-[#cfd3db] text-[#30343d] hover:bg-white'
+          isBlackKey(pitch) ? 'bg-[#1f1f1f] text-[#a6a6a6] hover:bg-[#3d3d3d]' : 'bg-[#d6d6d6] text-[#303030] hover:bg-white'
         }`}
         style={{ top: (TOP - pitch) * ROW_H, height: ROW_H }}
       >
@@ -290,7 +292,7 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
     )
   }
   const bars = Math.ceil(midi.lengthBeats / beatsPerBar)
-  const lines = `linear-gradient(90deg, #3a4050 1px, transparent 1px), linear-gradient(90deg, #252a35 1px, transparent 1px)${step < 1 ? ', linear-gradient(90deg, #1b1f28 1px, transparent 1px)' : ''}`
+  const lines = `linear-gradient(90deg, #444 1px, transparent 1px), linear-gradient(90deg, #2c2c2c 1px, transparent 1px)${step < 1 ? ', linear-gradient(90deg, #1f1f1f 1px, transparent 1px)' : ''}`
   const lineSizes = `${beatsPerBar * ppb}px 100%, ${ppb}px 100%${step < 1 ? `, ${step * ppb}px 100%` : ''}`
 
   return (
@@ -331,7 +333,7 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
                 } ${n.start >= midi.lengthBeats ? 'opacity-30' : ''}`}
                 style={{
                   left: n.start * ppb, top: (TOP - n.pitch) * ROW_H, height: ROW_H - 1, width: Math.max(4, n.length * ppb - 1),
-                  background: `color-mix(in srgb, ${selected.has(n.id) ? '#fff' : (track.color ?? '#c084fc')} ${45 + n.velocity * 55}%, #14161d)`,
+                  background: `color-mix(in srgb, ${selected.has(n.id) ? '#fff' : tone} ${45 + n.velocity * 55}%, #111)`,
                 }}
               >
                 {n.length * ppb > 26 && !isDrums && <span className="pl-1">{noteName(n.pitch)}</span>}
@@ -365,8 +367,8 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
           >
             {notes.map((n) => (
               <div key={n.id} className="pointer-events-none absolute bottom-0" style={{ left: KEY_W + n.start * ppb, height: 4 + n.velocity * (VEL_H - 10) }}>
-                <div className="absolute -left-[3px] top-0 h-[7px] w-[7px] rounded-full" style={{ background: selected.has(n.id) ? '#fff' : (track.color ?? '#c084fc') }} />
-                <div className="h-full w-px" style={{ background: selected.has(n.id) ? '#fff' : (track.color ?? '#c084fc') }} />
+                <div className="absolute -left-[3px] top-0 h-[7px] w-[7px] rounded-full" style={{ background: selected.has(n.id) ? '#fff' : tone }} />
+                <div className="h-full w-px" style={{ background: selected.has(n.id) ? '#fff' : tone }} />
               </div>
             ))}
             <span className="sticky left-1 top-1 text-[9px] text-[var(--text-faint)]">Velocity</span>
@@ -462,9 +464,8 @@ export function StepGrid({ clip, track }: { clip: Clip; track: Track }) {
                     style={{
                       width: CELL - 4,
                       background: note
-                        ? `color-mix(in srgb, ${track.color ?? '#ff5a46'} ${note.velocity >= 0.95 ? 100 : 40 + note.velocity * 35}%, ${note.velocity >= 0.95 ? '#fff 25%' : '#14161d'})`
-                        : beat % 2 ? '#1a1d26' : '#232733',
-                      boxShadow: note && note.velocity >= 0.95 ? `0 0 7px ${track.color ?? '#ff5a46'}` : undefined,
+                        ? `color-mix(in srgb, ${trackTone(track)} ${note.velocity >= 0.95 ? 100 : 50 + note.velocity * 32}%, ${note.velocity >= 0.95 ? '#fff 25%' : '#111'})`
+                        : beat % 2 ? '#1d1d1d' : '#2a2a2a',
                     }}
                   />
                 </button>

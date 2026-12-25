@@ -14,6 +14,7 @@ import { useAnimationFrame } from '../../lib/useAnimationFrame'
 import { useProjectStore } from '../../stores/projectStore'
 import { setUi } from '../../stores/uiStore'
 import type { Device, EffectType, Track } from '../../types/project'
+import { Icon } from '../ui/Icon'
 import { Knob } from '../ui/Knob'
 import { Select } from '../ui/Select'
 import { EqGraph } from './EqGraph'
@@ -59,7 +60,7 @@ function DrumPads({ device, owner }: { device: Device; owner: string }) {
                 setPad(p.pitch)
                 if (e.dataTransfer.files[0]) void loadSample(owner, e.dataTransfer.files[0], p.pitch)
               }}
-              className={`h-[33px] w-[62px] truncate rounded px-1 text-[10px] ${
+              className={`h-[33px] w-[62px] truncate rounded-md px-1 text-[10px] ${
                 pad === p.pitch ? 'bg-[var(--accent-soft)] text-[var(--text)] ring-1 ring-inset ring-[var(--accent)]' : 'bg-[var(--bg-raised-hover)] text-[var(--text-dim)] hover:text-[var(--text)]'
               }`}
               title={sample ? sample.name : `${p.name} — drop an audio file to replace it`}
@@ -137,7 +138,7 @@ function DeviceReduction({ owner, id }: { owner: string; id: string }) {
   return (
     <div className="flex h-full flex-col items-center gap-1" title="Gain reduction">
       <div className="h-[92px] w-2 overflow-hidden rounded-sm bg-[var(--bg-app)]">
-        <div ref={bar} className="w-full bg-[var(--warn)]" />
+        <div ref={bar} className="w-full bg-[var(--accent)]" />
       </div>
       <span className="text-[9px] text-[var(--text-faint)]">GR</span>
     </div>
@@ -159,7 +160,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
         <Select
           value={Math.round(paramValue(device, p.id))}
           title={p.label}
-          className="w-full"
+          className="w-full !bg-[var(--bg-panel)]"
           options={p.options.map((label, value) => ({ value, label }))}
           onChange={(v) => setParam(owner, device.id, p.id, v)}
         />
@@ -195,9 +196,9 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
   return (
     <section
       data-device={device.type}
-      className={`flex h-full shrink-0 flex-col rounded-lg border border-[var(--border)] bg-[var(--bg-raised)] ${device.on ? '' : 'opacity-50'}`}
+      className={`flex h-full shrink-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] ${device.on ? '' : 'opacity-50'}`}
     >
-      <header className="flex h-7 shrink-0 items-center gap-1.5 rounded-t-lg border-b border-[var(--border)] px-2">
+      <header className="flex h-8 shrink-0 items-center gap-2 rounded-t-xl px-2.5">
         <button
           type="button"
           role="switch"
@@ -205,7 +206,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
           aria-label={`${def.name} on`}
           title={device.on ? 'Turn off' : 'Turn on'}
           onClick={() => updateDevice(owner, device.id, { on: !device.on })}
-          className="h-3 w-3 rounded-full border border-[var(--border-strong)]"
+          className="h-2.5 w-2.5 rounded-full border border-[var(--border-strong)]"
           style={{ background: device.on ? 'var(--accent)' : 'transparent' }}
         />
         <h3 className="whitespace-nowrap text-[11px] font-semibold" title={def.hint}>{def.name}</h3>
@@ -213,7 +214,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
           <Select
             value=""
             title="Load a preset"
-            className="ml-auto h-5 max-w-[100px]"
+            className="ml-auto h-6 max-w-[100px]"
             options={[{ value: '', label: 'Presets' }, ...presets.map((p) => ({ value: p.name, label: p.name }))]}
             onChange={(name) => {
               const preset = presets.find((p) => p.name === name)
@@ -224,7 +225,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
         <div className="ml-auto flex items-center text-[11px] text-[var(--text-faint)]">
           {!instrument && index > 0 && <button type="button" aria-label="Move left" title="Move left" className="px-1 hover:text-[var(--text)]" onClick={() => moveDevice(owner, device.id, index - 1)}>‹</button>}
           {!instrument && index < count - 1 && <button type="button" aria-label="Move right" title="Move right" className="px-1 hover:text-[var(--text)]" onClick={() => moveDevice(owner, device.id, index + 1)}>›</button>}
-          {!instrument && <button type="button" aria-label={`Remove ${def.name}`} title="Remove" className="px-1 hover:text-[var(--danger)]" onClick={() => removeDevice(owner, device.id)}>✕</button>}
+          {!instrument && <button type="button" aria-label={`Remove ${def.name}`} title="Remove" className="px-1 hover:text-[var(--danger)]" onClick={() => removeDevice(owner, device.id)}><Icon name="close" size={12} /></button>}
         </div>
       </header>
       <div className="flex min-h-0 flex-1 gap-3 overflow-y-auto p-2">
@@ -281,7 +282,7 @@ export function DeviceChain({ track }: { track: Track | null }) {
     >
       {track?.instrument && <DeviceCard key={track.instrument.id} device={track.instrument} owner={owner} index={0} count={0} />}
       {devices.map((d, i) => <DeviceCard key={d.id} device={d} owner={owner} index={i} count={devices.length} />)}
-      <div className="flex w-[150px] shrink-0 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-[var(--border-strong)] px-3 text-center text-[11px] text-[var(--text-faint)]">
+      <div className="flex w-[150px] shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-strong)] px-3 text-center text-[11px] text-[var(--text-faint)]">
         Drop effects here
         <Select
           value=""

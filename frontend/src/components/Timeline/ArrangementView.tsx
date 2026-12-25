@@ -10,7 +10,7 @@ import { clipEnd } from '../../lib/clipOps'
 import { placeDevice } from '../../lib/deviceActions'
 import { getDragDevice, isDroppable, trackPointer } from '../../lib/drag'
 import { adaptiveGrid, formatBars } from '../../lib/music'
-import { describeTrack } from '../../lib/stemColors'
+import { describeTrack, trackTone } from '../../lib/stemColors'
 import { useAnimationFrame } from '../../lib/useAnimationFrame'
 import { projectData, useProjectStore } from '../../stores/projectStore'
 import { setUi, useUiStore, type MenuItem } from '../../stores/uiStore'
@@ -360,10 +360,10 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--border)] bg-[var(--bg-panel)] px-3">
-        <Button size="sm" onClick={() => addMidiTrack(makeDevice('synth'))} title="New MIDI track with a synth">+ MIDI</Button>
-        <Button size="sm" onClick={() => addMidiTrack(makeDevice('drums'))} title="New MIDI track with a drum rack">+ Drums</Button>
-        <Button size="sm" onClick={addAudioTrack} title="New audio track">+ Audio</Button>
-        <Button size="sm" onClick={() => importRef.current?.click()} title="Bring in audio, MIDI or a .zip of loops. You can also drop files on a track.">Import…</Button>
+        <Button variant="ghost" size="sm" onClick={() => addMidiTrack(makeDevice('synth'))} title="New MIDI track with a synth">+ MIDI</Button>
+        <Button variant="ghost" size="sm" onClick={() => addMidiTrack(makeDevice('drums'))} title="New MIDI track with a drum rack">+ Drums</Button>
+        <Button variant="ghost" size="sm" onClick={addAudioTrack} title="New audio track">+ Audio</Button>
+        <Button variant="ghost" size="sm" onClick={() => importRef.current?.click()} title="Bring in audio, MIDI or a .zip of loops. You can also drop files on a track.">Import…</Button>
         <input
           ref={importRef}
           type="file"
@@ -376,10 +376,11 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
           }}
         />
         <ToolbarDivider />
-        <Button size="sm" onClick={() => useProjectStore.getState().splitAllAt(audioEngine.getCurrentTime())} title="Split every track at the playhead (⌘E)">
+        <Button variant="ghost" size="sm" onClick={() => useProjectStore.getState().splitAllAt(audioEngine.getCurrentTime())} title="Split every track at the playhead (⌘E)">
           Cut at playhead
         </Button>
         <Button
+          variant="ghost"
           size="sm"
           disabled={!selection}
           onClick={() => {
@@ -391,12 +392,12 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
         >
           Crop
         </Button>
-        <Button size="sm" onClick={onCropAll} disabled={!clips.length} title="Trim the start and end of the whole song">Crop all song</Button>
+        <Button variant="ghost" size="sm" onClick={onCropAll} disabled={!clips.length} title="Trim the start and end of the whole song">Crop all song</Button>
         <Button size="sm" variant="danger" disabled={!selection && !selectedClipId} onClick={deleteSelection} title="Delete the selection or clip (⌫)">
           Delete
         </Button>
         <div className="ml-auto flex items-center gap-1.5">
-          <Button size="sm" active={follow} onClick={() => setUi({ follow: !follow })} title="Keep the playhead in view">Follow</Button>
+          <Button variant="ghost" size="sm" active={follow} onClick={() => setUi({ follow: !follow })} title="Keep the playhead in view">Follow</Button>
           <ToolbarDivider />
           <Button variant="ghost" size="sm" onClick={() => zoomBy(1 / 1.4)} title="Zoom out" aria-label="Zoom out">−</Button>
           <Button variant="ghost" size="sm" onClick={zoomToFit} title="Fit the whole song">Fit</Button>
@@ -436,8 +437,8 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
                   onDoubleClick={() => setUi({ loop: { ...loop, enabled: !loop.enabled } })}
                   title="Loop: drag to move, drag the ends to resize"
                 >
-                  <div className="absolute -left-1 top-0 h-full w-2 cursor-ew-resize rounded-sm bg-white/80" onPointerDown={(e) => dragLoop(e, 'start')} />
-                  <div className="absolute -right-1 top-0 h-full w-2 cursor-ew-resize rounded-sm bg-white/80" onPointerDown={(e) => dragLoop(e, 'end')} />
+                  <div className="absolute -left-1 top-0 h-full w-2 cursor-ew-resize rounded-sm border border-black bg-white" onPointerDown={(e) => dragLoop(e, 'start')} />
+                  <div className="absolute -right-1 top-0 h-full w-2 cursor-ew-resize rounded-sm border border-black bg-white" onPointerDown={(e) => dragLoop(e, 'end')} />
                 </div>
               )}
             </div>
@@ -446,7 +447,7 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
           {rows.map(({ track, height, automation }) => {
             const silenced = track.muted || (anySolo && !track.soloed && track.kind !== 'return')
             const described = describeTrack(track.name)
-            const color = track.color ?? described.color
+            const color = trackTone(track)
             const target = automation ? automationTargets(track, projectData(useProjectStore.getState())).find((t) => t.target === automationOpen[track.id]) : undefined
             return (
               <div key={track.id} className="flex">
@@ -501,7 +502,7 @@ export function ArrangementView({ onCropAll }: { onCropAll: () => void }) {
 
           {loop.enabled && loop.end > loop.start && (
             <div
-              className="pointer-events-none absolute z-[4] border-x border-[var(--accent)]/70 bg-[var(--accent)]/[0.06]"
+              className="pointer-events-none absolute z-[4] border-x border-[var(--accent)]/40 bg-[var(--accent)]/[0.03]"
               style={{ left: HEADER_W + loop.start * pps, width: (loop.end - loop.start) * pps, top: RULER_H, height: contentHeight }}
             />
           )}

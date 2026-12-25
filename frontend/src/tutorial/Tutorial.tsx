@@ -121,7 +121,7 @@ export function Tutorial({ onLearn }: { onLearn: () => void }) {
         ref={card}
         role="region"
         aria-label="Tutorial"
-        className="fixed left-0 top-0 z-[46] w-72 rounded-xl border border-[var(--accent)]/60 bg-[var(--bg-panel)] p-4 shadow-2xl transition-transform duration-200 motion-reduce:transition-none"
+        className="fixed left-0 top-0 z-[46] w-72 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-panel)] p-4 shadow-2xl transition-transform duration-200 motion-reduce:transition-none"
         // A focused button would take the space bar, which should play.
         onClick={(e) => e.detail > 0 && (document.activeElement as HTMLElement | null)?.blur()}
       >
@@ -133,7 +133,7 @@ export function Tutorial({ onLearn }: { onLearn: () => void }) {
             </div>
             <div aria-live="polite">
               <h2 className="text-[13px] font-semibold">{step.title}</h2>
-              <p className={`mt-1 text-xs leading-relaxed ${done ? 'text-[#3ecf8e]' : 'text-[var(--text-dim)]'}`}>{done ? `✓ ${step.praise}` : step.text}</p>
+              <p className={`mt-1 text-xs leading-relaxed ${done ? 'text-[var(--text)]' : 'text-[var(--text-dim)]'}`}>{done ? `✓ ${step.praise}` : step.text}</p>
             </div>
             <div className="mt-3 flex items-center justify-between">
               <Button size="sm" variant="ghost" className="-ml-2" onClick={endTutorial}>End tutorial</Button>
@@ -155,7 +155,7 @@ export function Tutorial({ onLearn }: { onLearn: () => void }) {
           </>
         ) : (
           <>
-            <p className="mb-1 text-[11px] text-[#3ecf8e]">✓ {lesson.title}</p>
+            <p className="mb-1 text-[11px] text-[var(--text)]">✓ {lesson.title}</p>
             <h2 className="text-[13px] font-semibold">What to remember</h2>
             <ul className="mt-2 flex list-disc flex-col gap-1 pl-4 text-xs leading-relaxed text-[var(--text-dim)]">
               {lesson.remember.map((line) => <li key={line}>{line}</li>)}

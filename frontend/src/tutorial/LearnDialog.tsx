@@ -31,11 +31,11 @@ export function LearnDialog({ onClose }: { onClose: () => void }) {
                   type="button"
                   disabled={!!opening}
                   onClick={() => void start(lesson)}
-                  className="flex flex-col rounded-lg border border-[var(--border)] p-3 text-left hover:border-[var(--accent)] hover:bg-[var(--bg-raised)] disabled:opacity-60"
+                  className="flex flex-col rounded-xl border border-[var(--border)] p-3 text-left hover:border-[var(--border-strong)] hover:bg-[var(--bg-raised)] disabled:opacity-60"
                 >
                   <span className="flex w-full items-baseline justify-between gap-2">
                     <span className="text-[13px] font-medium">{lesson.title}</span>
-                    <span className={`shrink-0 text-[10px] ${done ? 'text-[#3ecf8e]' : 'text-[var(--text-faint)]'}`}>
+                    <span className={`shrink-0 text-[10px] ${done ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}>
                       {opening === lesson.id ? 'Preparing…' : done ? '✓ Done' : `${lesson.minutes} min`}
                     </span>
                   </span>

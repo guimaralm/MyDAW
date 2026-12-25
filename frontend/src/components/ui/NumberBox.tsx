@@ -63,7 +63,7 @@ export function NumberBox({ value, min, max, step = 1, digits = 0, unit = '', ti
         if (e.key === 'Enter') e.currentTarget.blur()
         if (e.key === 'Escape') setDraft(null)
       }}
-      className={`tnum cursor-ns-resize rounded-md bg-[var(--bg-app)] px-2 py-1 text-right text-xs text-[var(--text)] focus:outline focus:outline-1 focus:outline-[var(--accent)] ${className}`}
+      className={`tnum cursor-ns-resize rounded-lg bg-[var(--bg-app)] px-2 py-1 text-right text-xs text-[var(--text)] focus:outline focus:outline-1 focus:outline-[var(--accent)] ${className}`}
       style={{ touchAction: 'none' }}
     />
   )

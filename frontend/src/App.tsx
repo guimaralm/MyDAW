@@ -17,6 +17,7 @@ import { restoreBridge } from './remote/bridge'
 import { restoreRelay } from './remote/relay'
 import { useProjectStore } from './stores/projectStore'
 import { setUi, toast, useUiStore } from './stores/uiStore'
+import { Icon } from './components/ui/Icon'
 import { LearnDialog } from './tutorial/LearnDialog'
 import { Tutorial } from './tutorial/Tutorial'
 import { useKeyboard } from './useKeyboard'
@@ -27,12 +28,12 @@ function Toast() {
   return (
     <div
       role={message.error ? 'alert' : 'status'}
-      className={`fixed bottom-5 left-1/2 z-[70] flex max-w-xl -translate-x-1/2 items-center gap-3 rounded-lg border px-4 py-2 text-xs shadow-2xl ${
-        message.error ? 'border-[var(--danger)] bg-[#2a161a]' : 'border-[var(--border-strong)] bg-[var(--bg-raised)]'
+      className={`fixed bottom-5 left-1/2 z-[70] flex max-w-xl -translate-x-1/2 items-center gap-3 rounded-xl border px-4 py-2 text-xs shadow-2xl ${
+        message.error ? 'border-[var(--danger)] bg-[var(--bg-raised)]' : 'border-[var(--border-strong)] bg-[var(--bg-raised)]'
       }`}
     >
       {message.text}
-      <button type="button" aria-label="Dismiss" onClick={() => setUi({ toast: null })} className="text-[var(--text-faint)] hover:text-[var(--text)]">✕</button>
+      <button type="button" aria-label="Dismiss" onClick={() => setUi({ toast: null })} className="text-[var(--text-faint)] hover:text-[var(--text)]"><Icon name="close" size={14} /></button>
     </div>
   )
 }

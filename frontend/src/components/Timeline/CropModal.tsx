@@ -47,7 +47,7 @@ export function CropModal({ onClose }: CropModalProps) {
     ctx.clearRect(0, 0, WAVE_W, WAVE_H)
     const peaks = computeCompositePeaks(clips, duration, WAVE_W, (id) => bufferCache.get(id))
     const scale = normalizationScale(peaks.peak)
-    ctx.fillStyle = '#c084fc'
+    ctx.fillStyle = '#c8c8c8'
     const mid = WAVE_H / 2
     const half = mid - 8
     for (let x = 0; x < WAVE_W; x++) {

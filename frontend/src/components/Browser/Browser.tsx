@@ -8,6 +8,7 @@ import { EXAMPLE_SONGS, buildSong } from '../../lib/exampleSongs'
 import { STYLES, buildStyle } from '../../lib/starters'
 import { useProjectStore } from '../../stores/projectStore'
 import { useUiStore } from '../../stores/uiStore'
+import { Icon } from '../ui/Icon'
 
 interface Item extends DragDevice {
   hint?: string
@@ -41,7 +42,7 @@ export function Browser() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search sounds"
           aria-label="Search sounds"
-          className="w-full rounded-md bg-[var(--bg-app)] px-2.5 py-1.5 text-xs placeholder:text-[var(--text-faint)] focus:outline focus:outline-1 focus:outline-[var(--accent)]"
+          className="w-full rounded-lg bg-[var(--bg-app)] px-2.5 py-1.5 text-xs placeholder:text-[var(--text-faint)] focus:outline focus:outline-1 focus:outline-[var(--accent)]"
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
@@ -59,9 +60,9 @@ export function Browser() {
                   if (!next.delete(section.title)) next.add(section.title)
                   return next
                 })}
-                className="flex w-full items-center gap-1.5 px-3 py-1.5 text-left text-[11px] font-semibold text-[var(--text-dim)] hover:text-[var(--text)]"
+                className="flex w-full items-center gap-1.5 px-3 pb-1 pt-2.5 text-left text-[11px] font-semibold text-[var(--text-dim)] hover:text-[var(--text)]"
               >
-                <span className={`text-[8px] transition-transform ${isOpen ? 'rotate-90' : ''}`}>▶</span>
+                <Icon name="chevron" size={12} className={`transition-transform ${isOpen ? 'rotate-90' : ''}`} />
                 {section.title}
               </button>
               {isOpen && items.map((item) => (
@@ -73,7 +74,7 @@ export function Browser() {
                   onDoubleClick={() => add(item)}
                   onKeyDown={(e) => e.key === 'Enter' && add(item)}
                   title={`${item.hint ? `${item.hint}. ` : ''}Drag onto a track, or double-click to add`}
-                  className="block w-full cursor-grab truncate py-[3px] pl-7 pr-2 text-left text-xs text-[var(--text)] hover:bg-[var(--bg-raised)] focus-visible:bg-[var(--bg-raised)]"
+                  className="mx-1.5 block w-[calc(100%-12px)] cursor-grab truncate rounded-md py-1 pl-6 pr-2 text-left text-xs text-[var(--text)] hover:bg-[var(--bg-raised)] focus-visible:bg-[var(--bg-raised)]"
                 >
                   {item.name}
                 </button>
@@ -88,7 +89,7 @@ export function Browser() {
               { title: 'Techno styles', items: STYLES.map((s) => ({ name: s.name, hint: s.hint, build: () => buildStyle(s) })) },
             ].map((group) => (
               <div key={group.title}>
-                <h3 className="px-3 py-1.5 text-[11px] font-semibold text-[var(--text-dim)]">{group.title}</h3>
+                <h3 className="px-3 pb-1 pt-3 text-[11px] font-semibold text-[var(--text-dim)]">{group.title}</h3>
                 {group.items.map((item) => (
                   <button
                     key={item.name}
@@ -99,7 +100,7 @@ export function Browser() {
                       if ((clips.length || sessionClips.length) && !window.confirm(`Replace the open project with "${item.name}"? Unsaved changes will be lost.`)) return
                       openProjectData(item.build())
                     }}
-                    className="block w-full truncate py-[3px] pl-7 pr-2 text-left text-xs hover:bg-[var(--bg-raised)]"
+                    className="mx-1.5 block w-[calc(100%-12px)] truncate rounded-md py-1 pl-6 pr-2 text-left text-xs hover:bg-[var(--bg-raised)]"
                   >
                     {item.name}
                   </button>

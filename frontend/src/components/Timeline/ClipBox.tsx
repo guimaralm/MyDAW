@@ -116,19 +116,19 @@ function ClipBoxImpl({
         select()
         setUi({ detail: 'clip' })
       }}
-      className={`group/clip absolute top-0 overflow-hidden rounded-[4px] border ${
-        selected ? 'z-[5] border-white/80' : 'border-black/50'
+      className={`group/clip absolute top-0 overflow-hidden rounded-md border ${
+        selected ? 'z-[5] border-white' : 'border-black/50'
       } ${drag?.mode === 'move' ? 'z-20 opacity-80 shadow-xl' : ''}`}
       style={{
         left, width, height,
         transform: drag?.dy ? `translateY(${drag.dy}px)` : undefined,
-        background: `color-mix(in srgb, ${clip.muted ? '#3a3d47' : color} 16%, var(--bg-app))`,
+        background: `color-mix(in srgb, ${clip.muted ? '#3d3d3d' : color} 15%, var(--bg-app))`,
       }}
     >
       <div
         onPointerDown={(e) => e.button === 0 && begin(e, 'move')}
         className="flex cursor-grab items-center gap-1 overflow-hidden whitespace-nowrap px-1.5 text-[10px] font-medium leading-none text-black/85 active:cursor-grabbing"
-        style={{ height: TITLE_H, background: clip.muted ? '#5a5f6d' : color }}
+        style={{ height: TITLE_H, background: clip.muted ? '#5c5c5c' : selected ? '#fff' : color }}
         title="Drag to move, also to other tracks"
       >
         {clip.warpBpm && <span title="Warped to the project tempo">≈</span>}
