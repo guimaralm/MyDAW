@@ -13,7 +13,7 @@ export function Select<T extends string | number>({ value, options, onChange, ti
       aria-label={title}
       onChange={(e) => onChange(options[e.target.selectedIndex].value)}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`select h-7 min-w-0 truncate rounded-lg bg-[var(--bg-raised)] pl-2.5 pr-5 text-[11px] text-[var(--text-dim)] hover:text-[var(--text)] focus:outline focus:outline-1 focus:outline-[var(--accent)] ${className}`}
+      className={`select h-7 min-w-12 truncate rounded-lg bg-[var(--bg-raised)] pl-2.5 pr-5 text-[11px] text-[var(--text-dim)] hover:text-[var(--text)] focus:outline focus:outline-1 focus:outline-[var(--accent)] ${className}`}
     >
       {options.map((o) => (
         <option key={o.value} value={o.value}>

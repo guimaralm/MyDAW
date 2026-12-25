@@ -39,7 +39,7 @@ export function WelcomeScreen({ onProjects, onAssistant, onLearn }: { onProjects
           <Button onClick={() => files.current?.click()}>Import audio or MIDI…</Button>
           <Button onClick={() => song.current?.click()} title="Vocals, drums, bass and other. Needs the separation service running.">Split a song into stems…</Button>
           <Button variant="ghost" onClick={onProjects}>Open saved…</Button>
-          <AssistantButton onClick={onAssistant} />
+          <AssistantButton size="md" onClick={onAssistant} />
         </div>
         <input ref={files} type="file" multiple accept="audio/*,.mid,.midi,.zip" className="hidden" onChange={(e) => { void importFiles(Array.from(e.target.files ?? [])); e.target.value = '' }} />
         <input ref={song} type="file" multiple accept="audio/*" className="hidden" onChange={(e) => { void importAsStems(Array.from(e.target.files ?? [])); e.target.value = '' }} />

@@ -58,7 +58,7 @@ function Clock() {
     <div className="flex items-center gap-2 rounded-lg bg-[var(--bg-app)] px-3 py-1.5">
       <span ref={bars} data-testid="position" className="tnum w-14 text-[13px] font-medium">1.1.1</span>
       {draft === null ? (
-        <button ref={time} type="button" className="tnum w-11 text-left text-[11px] text-[var(--text-dim)] hover:text-[var(--text)]" title="Click to type a time" onClick={() => setDraft(formatTime(audioEngine.getCurrentTime()))}>0:00.0</button>
+        <button ref={time} type="button" className="tnum w-11 max-[1180px]:hidden text-left text-[11px] text-[var(--text-dim)] hover:text-[var(--text)]" title="Click to type a time" onClick={() => setDraft(formatTime(audioEngine.getCurrentTime()))}>0:00.0</button>
       ) : (
         <input
           autoFocus
@@ -117,15 +117,12 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { 
           <span className="truncate font-semibold text-[var(--text)]">{ui.project?.name ?? 'MyDAW'}</span>
         </Button>
         <Button variant="ghost" size="sm" onClick={() => void handleSave()} title="Save (⌘S)">Save</Button>
-        <ToolbarDivider />
+        <ToolbarDivider className="max-[1180px]:hidden" />
         <Button variant="ghost" size="sm" disabled={!past} onClick={undo} title="Undo (⌘Z)" aria-label="Undo"><Icon name="undo" /></Button>
         <Button variant="ghost" size="sm" disabled={!future} onClick={redo} title="Redo (⇧⌘Z)" aria-label="Redo"><Icon name="redo" /></Button>
-        <ToolbarDivider />
+        <ToolbarDivider className="max-[1180px]:hidden" />
 
         <NumberBox value={bpm} min={20} max={400} digits={Number.isInteger(bpm) ? 0 : 2} title="Tempo (drag, or click to type)" className="w-14" onChange={setBpm} />
-        <TapTempo />
-        <Select value={beatsPerBar} title="Beats per bar" options={[2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: `${n}/4` }))} onChange={(n) => edit(() => ({ beatsPerBar: n }))} />
-        <Button size="sm" variant="ghost" active={ui.metronome} onClick={() => setUi({ metronome: !ui.metronome })} title="Metronome; also counts in before recording">Click</Button>
 
         <div className="mx-auto flex items-center gap-1.5 px-2">
           <Button variant="ghost" onClick={() => (ui.isPlaying ? seek(0) : stop())} title="Back to start (Home)" aria-label="Back to start"><Icon name="start" /></Button>
@@ -158,10 +155,11 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { 
           ))}
         </div>
         <Button size="sm" variant="ghost" active={ui.masteringOpen} onClick={() => setUi({ masteringOpen: !ui.masteringOpen })}>Mastering</Button>
+        <AssistantButton onClick={onAssistant} />
         <Select
           value=""
           title="Export"
-          className="w-[92px] font-medium !text-[var(--text)] hover:!bg-[var(--bg-raised-hover)]"
+          className="w-[92px] shrink-0 font-medium !text-[var(--text)] hover:!bg-[var(--bg-raised-hover)]"
           options={[
             { value: '', label: exporting || 'Export' }, { value: 'wav', label: 'Mix as WAV' }, { value: 'mp3', label: 'Mix as MP3' },
             { value: 'stems', label: 'One WAV per track' }, { value: 'midi', label: 'MIDI file' },
@@ -178,6 +176,10 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { 
 
       <div className="flex h-9 items-center gap-1.5 overflow-x-auto border-t border-[var(--border)] px-3 text-[11px] text-[var(--text-dim)]">
         <Button size="sm" variant="ghost" active={ui.browserOpen} onClick={() => setUi({ browserOpen: !ui.browserOpen })}>Browser</Button>
+        <ToolbarDivider />
+        <TapTempo />
+        <Select value={beatsPerBar} title="Beats per bar" options={[2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: `${n}/4` }))} onChange={(n) => edit(() => ({ beatsPerBar: n }))} />
+        <Button size="sm" variant="ghost" active={ui.metronome} onClick={() => setUi({ metronome: !ui.metronome })} title="Metronome; also counts in before recording">Click</Button>
         <ToolbarDivider />
         <Button size="sm" variant="ghost" active={ui.snap} onClick={() => setUi({ snap: !ui.snap })} title="Snap to the grid">Snap</Button>
         <Select value={ui.grid} title="Grid size" options={[{ value: 0, label: 'Auto grid' }, ...GRID_OPTIONS.map((g) => ({ value: g.beats, label: g.label }))]} onChange={(grid) => setUi({ grid })} />
@@ -196,7 +198,6 @@ export function ControlBar({ onProjects, onShortcuts, onAssistant, onLearn }: { 
           onChange={(launchQuantize) => setUi({ launchQuantize })}
         />
         <div className="ml-auto flex items-center gap-1.5">
-          <AssistantButton onClick={onAssistant} />
           {pending > 0 && <span className="animate-pulse whitespace-nowrap text-[var(--text)]">Warping {pending}…</span>}
           <Button size="sm" variant="ghost" active={ui.typingKeyboard} onClick={() => setUi({ typingKeyboard: !ui.typingKeyboard })} title="Play notes with the letter keys (M). Z / X change octave.">
             Keys {ui.typingKeyboard ? `C${ui.octave}` : ''}

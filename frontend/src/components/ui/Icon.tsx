@@ -7,6 +7,7 @@ const PATHS = {
   stop: <rect x="4" y="4" width="8" height="8" rx="1" fill="currentColor" />,
   record: <circle cx="8" cy="8" r="4.5" fill="currentColor" />,
   close: <path d="m4 4 8 8M12 4l-8 8" />,
+  assistant: <><path d="M7 2.5 8.4 6.1 12 7.5 8.4 8.9 7 12.5 5.6 8.9 2 7.5 5.6 6.1z" fill="currentColor" /><path d="M12.5 10.5v3M11 12h3" /></>,
   chevron: <path d="m6 4 4 4-4 4" />,
 }
 
