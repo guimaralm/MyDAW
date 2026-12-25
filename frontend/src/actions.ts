@@ -302,7 +302,7 @@ export function sessionClipToArrangement(clipId: string): void {
 // --- Tracks and clips ----------------------------------------------------------------------
 
 export function addMidiTrack(device: Device = makeDevice('synth'), name?: string): string {
-  const label = name ?? { synth: 'Synth', drums: 'Drums', sampler: 'Sampler', recorded: RECORDED[device.params.inst ?? 0]?.name }[device.type as InstrumentType]
+  const label = name ?? { synth: 'Synth', wave: 'Wave', kick: 'Kick', drums: 'Drums', sampler: 'Sampler', recorded: RECORDED[device.params.inst ?? 0]?.name }[device.type as InstrumentType]
   const track = makeTrack('midi', label, { instrument: device })
   project().addTrack(track)
   setUi({ selectedTrackId: track.id, detail: 'devices' })
@@ -695,9 +695,10 @@ export async function separateClip(clipId: string): Promise<void> {
 }
 
 /** Load a sample file into a sampler or a drum pad. */
-export async function loadSample(trackId: string, file: File, pad?: number): Promise<void> {
+/** Onto a track's instrument, one of its pads, or another device that uses a recording. */
+export async function loadSample(trackId: string, file: File, pad?: number, deviceId?: string): Promise<void> {
   const track = project().tracks.find((t) => t.id === trackId)
-  const device = track?.instrument
+  const device = deviceId ? [track?.instrument, ...(track?.devices ?? project().masterDevices)].find((d) => d?.id === deviceId) : track?.instrument
   if (!device) return
   try {
     const buffer = await audioEngine.decode(await file.arrayBuffer())
@@ -705,7 +706,7 @@ export async function loadSample(trackId: string, file: File, pad?: number): Pro
     bufferCache.set(bufferId, buffer)
     const name = baseName(file.name)
     project().updateDevice(trackId, device.id, pad === undefined
-      ? { bufferId, sampleName: name }
+      ? { bufferId, sampleName: name, zones: undefined }
       : { pads: { ...device.pads, [pad]: { bufferId, name } } })
   } catch {
     toast(`${file.name}: not an audio file this browser can read`, true)

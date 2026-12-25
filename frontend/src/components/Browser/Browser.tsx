@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { openProjectData } from '../../actions'
 import { EFFECT_DEFS, INSTRUMENT_DEFS } from '../../audio-engine/devices/params'
-import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../../audio-engine/devices/presets'
+import { EFFECT_PRESETS, KICK_PRESETS, SYNTH_PRESETS, WAVE_PRESETS, makeDevice } from '../../audio-engine/devices/presets'
 import { RECORDED, RECORDED_GROUPS } from '../../audio-engine/devices/recorded'
 import { placeDevice } from '../../lib/deviceActions'
 import { setDragDevice, type DragDevice } from '../../lib/drag'
@@ -25,6 +25,8 @@ const SECTIONS: { title: string; parent?: string; items: Item[] }[] = [
     items: RECORDED.flatMap((r, inst): Item[] => (r.group === group ? [{ type: 'recorded', name: r.name, params: { inst }, hint: `${group}, recorded` }] : [])),
   })),
   { title: 'Synth presets', items: SYNTH_PRESETS.map((p) => ({ type: 'synth', ...p })) },
+  { title: 'Wave presets', items: WAVE_PRESETS.map((p) => ({ type: 'wave', ...p })) },
+  { title: 'Kicks', items: KICK_PRESETS.map((p) => ({ type: 'kick', ...p })) },
   { title: 'Drum kits', items: INSTRUMENT_DEFS.drums.params[0].options!.map((k, i) => ({ type: 'drums', name: `Kit ${k}`, params: { kit: i } })) },
   { title: 'Effects', items: Object.values(EFFECT_DEFS).map((d) => ({ type: d.type, name: d.name, params: {}, hint: d.hint })) },
   { title: 'Effect presets', items: EFFECT_PRESETS },
@@ -34,7 +36,7 @@ export function Browser() {
   const [query, setQuery] = useState('')
   const [online, setOnline] = useState(false)
   const [asked, setAsked] = useState(0)
-  const [closed, setClosed] = useState<Set<string>>(new Set(['Synth presets', 'Effect presets', ...RECORDED_GROUPS.slice(1)]))
+  const [closed, setClosed] = useState<Set<string>>(new Set(['Synth presets', 'Wave presets', 'Kicks', 'Effect presets', ...RECORDED_GROUPS.slice(1)]))
   const q = query.trim().toLowerCase()
   const searchOnline = (text: string) => {
     setQuery(text)

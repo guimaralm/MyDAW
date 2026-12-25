@@ -58,6 +58,7 @@ class DeviceChain {
         this.nodes.set(d.id, entry)
       }
       if (entry.applied.changed('$bpm', bpm)) entry.node.setBpm?.(bpm, when)
+      entry.node.update?.(d)
       for (const def of deviceDef(d.type).params) {
         if (!isAutomated(`dev:${d.id}:${def.id}`)) this.set(d.id, def.id, paramValue(d, def.id), when)
       }
@@ -158,14 +159,14 @@ export class Channel {
   }
 
   sync(track: Track, silenced: boolean, bpm: number, when: number, isAutomated: (target: string) => boolean): void {
-    this.syncInstrument(track.instrument, when, isAutomated)
+    this.syncInstrument(track.instrument, bpm, when, isAutomated)
     this.chain.sync(track.devices, bpm, when, isAutomated)
     if (this.applied.changed('$silenced', silenced ? 1 : 0)) glideTo(this.mute.gain, silenced ? 0 : 1, when, 0.005)
     if (!isAutomated('volume')) this.setTarget('volume', track.volume, when)
     if (!isAutomated('pan')) this.setTarget('pan', track.pan, when)
   }
 
-  private syncInstrument(device: Device | undefined, when: number, isAutomated: (target: string) => boolean): void {
+  private syncInstrument(device: Device | undefined, bpm: number, when: number, isAutomated: (target: string) => boolean): void {
     const key = device ? `${device.id}|${device.type}` : ''
     if (key !== this.instrumentKey) {
       this.instrument?.dispose()
@@ -176,6 +177,7 @@ export class Channel {
     }
     if (!device || !this.instrument) return
     this.instrument.update(device)
+    if (this.instrumentApplied.changed('$bpm', bpm)) this.instrument.setBpm?.(bpm, when)
     for (const def of deviceDef(device.type).params) {
       const value = paramValue(device, def.id)
       if (!isAutomated(`dev:${device.id}:${def.id}`) && this.instrumentApplied.changed(def.id, value)) {

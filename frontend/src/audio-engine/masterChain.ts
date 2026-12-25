@@ -26,9 +26,7 @@ export function loadWorklets(ctx: BaseAudioContext): Promise<void> {
   let promise = loaded.get(ctx)
   if (!promise) {
     promise = Promise.all(
-      ['limiter', 'lufs', 'fx'].map((n) =>
-        ctx.audioWorklet.addModule(`/worklets/${n}-processor${n === 'fx' ? 's' : ''}.js`),
-      ),
+      ['limiter-processor', 'lufs-processor', 'fx-processors', 'sound-processors', 'voice-processors'].map((n) => ctx.audioWorklet.addModule(`/worklets/${n}.js`)),
     ).then(() => undefined)
     loaded.set(ctx, promise)
   }

@@ -5,7 +5,7 @@ import {
 import { audioEngine } from '../audio-engine/AudioEngine'
 import { bufferCache } from '../audio-engine/bufferCache'
 import { EFFECT_DEFS, INSTRUMENT_DEFS, deviceDef, isInstrument, type ParamDef } from '../audio-engine/devices/params'
-import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../audio-engine/devices/presets'
+import { EFFECT_PRESETS, KICK_PRESETS, SYNTH_PRESETS, WAVE_PRESETS, makeDevice, presetsFor } from '../audio-engine/devices/presets'
 import { RECORDED, RECORDED_GROUPS, recorded, recordedFile } from '../audio-engine/devices/recorded'
 import { automationTargets } from '../lib/automationTargets'
 import { clipEnd, overlapsAny, uid } from '../lib/clipOps'
@@ -70,7 +70,7 @@ function buildDevice(type: string, preset?: string, params?: Record<string, numb
   const kind = type as Device['type']
   let base: Record<string, number> = {}
   if (preset) {
-    const presets = kind === 'synth' ? SYNTH_PRESETS : kind === 'recorded' ? RECORDED.map((r, inst) => ({ name: r.name, params: { inst } })) : kind === 'drums' ? kits.map((name, kit) => ({ name, params: { kit } })) : EFFECT_PRESETS.filter((p) => p.type === kind)
+    const presets = kind === 'recorded' ? RECORDED.map((r, inst) => ({ name: r.name, params: { inst } })) : kind === 'drums' ? kits.map((name, kit) => ({ name, params: { kit } })) : presetsFor(kind)
     const found = presets.find((p) => p.name.toLowerCase() === preset.toLowerCase())
     if (!found) throw new Error(`No ${kind} preset "${preset}". There ${presets.length ? `is: ${presets.map((p) => p.name).join(', ')}` : 'are none'}.`)
     base = found.params
@@ -201,10 +201,10 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     if (a.device) {
       const def = deviceDef(a.device)
       if (!def) throw new Error(`No device "${a.device}".`)
-      return { type: def.type, about: def.hint, params: params(def.params) }
+      return { type: def.type, about: def.hint, presets: presetsFor(def.type).map((p) => p.name), params: params(def.params) }
     }
     return {
-      recorded_instruments: Object.fromEntries(RECORDED_GROUPS.map((g) => [g, RECORDED.filter((r) => r.group === g).map((r) => r.name)])), synth_presets: SYNTH_PRESETS.map((p) => p.name), drum_kits: kits, drum_pads: Object.keys(PAD_NAMES),
+      recorded_instruments: Object.fromEntries(RECORDED_GROUPS.map((g) => [g, RECORDED.filter((r) => r.group === g).map((r) => r.name)])), synth_presets: SYNTH_PRESETS.map((p) => p.name), wave_presets: WAVE_PRESETS.map((p) => p.name), kick_presets: KICK_PRESETS.map((p) => p.name), drum_kits: kits, drum_pads: Object.keys(PAD_NAMES),
       effects: Object.fromEntries(Object.values(EFFECT_DEFS).map((d) => [d.type, d.hint])),
       effect_presets: EFFECT_PRESETS.map((p) => `${p.name} (${p.type})`),
       scales: Object.keys(SCALES),

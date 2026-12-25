@@ -1,8 +1,10 @@
-import type { Device } from '../../types/project'
+import type { Device, Zone } from '../../types/project'
 import { dbToLin, midiToHz } from '../../lib/music'
 import { bufferCache } from '../bufferCache'
 import { PADS, drumBuffer, nearestPad } from './drumKits'
 import { padValue, paramValue } from './params'
+import { loopFaded, reversed, sliceAt } from './sampleTricks'
+import { createKick, createWave, shelve, workletVoice } from './voices'
 import { RECORDED, recorded, recordedFile, recordedKit, regionsFor, type Region } from './recorded'
 
 export interface Voice {
@@ -16,6 +18,7 @@ export interface InstrumentNode {
   output: GainNode
   update(device: Device): void
   set(param: string, value: number, when: number): void
+  setBpm?(bpm: number, when: number): void
   noteOn(pitch: number, velocity: number, when: number): Voice
   dispose(): void
 }
@@ -295,8 +298,26 @@ function createDrums(ctx: BaseAudioContext, initial: Device): InstrumentNode {
   }
 }
 
+/** The recording for a note. Where several fit equally, they take turns. */
+function pickZone(zones: Zone[] | undefined, pitch: number, velocity: number, turns: Map<string, number>): Zone | undefined {
+  if (!zones?.length) return undefined
+  const fits = (key: number) => zones.filter((z) => key >= z.lo && key <= z.hi && velocity >= z.velLo - 1e-6 && velocity <= z.velHi + 1e-6)
+  let found = fits(pitch)
+  // Outside what was recorded: the closest one, stretched.
+  if (!found.length) {
+    const near = [...zones].sort((a, b) => Math.abs(a.root - pitch) - Math.abs(b.root - pitch) || Math.abs(a.velHi - velocity) - Math.abs(b.velHi - velocity))[0]
+    found = [near]
+  }
+  const key = found.map((z) => z.bufferId).join()
+  const turn = turns.get(key) ?? 0
+  turns.set(key, turn + 1)
+  return found[turn % found.length]
+}
+
 function createSampler(ctx: BaseAudioContext, initial: Device): InstrumentNode {
   let device = initial
+  let count = 0
+  const turns = new Map<string, number>()
   const output = ctx.createGain()
   const filter = ctx.createBiquadFilter()
   filter.type = 'lowpass'
@@ -312,20 +333,52 @@ function createSampler(ctx: BaseAudioContext, initial: Device): InstrumentNode {
       else if (param === 'vol') glideTo(output.gain, dbToLin(value), when)
     },
     noteOn(pitch, velocity, when) {
-      const buffer = device.bufferId ? bufferCache.get(device.bufferId) : undefined
-      if (!buffer) return SILENT
       const p = (id: string) => paramValue(device, id)
+      count++
+      const zone = pickZone(device.zones, pitch, velocity, turns)
+      const id = zone?.bufferId ?? device.bufferId
+      const original = id && !(device.zones?.length && !zone) ? bufferCache.get(id) : undefined
+      if (!original) return SILENT
       const mode = p('loop')
-      const start = Math.min(p('start'), p('end') - 0.001) * buffer.duration
-      const end = p('end') * buffer.duration
-      const rate = Math.pow(2, (pitch - p('root')) / 12)
+      const play = p('play')
+      const root = zone?.root ?? p('root')
+      let start = Math.min(p('start'), p('end') - 0.001) * original.duration
+      let end = p('end') * original.duration
+      let rate = Math.pow(2, (pitch - root) / 12)
+      if (play === 2) {
+        // Slices sit on the keyboard from C1 up, at their own pitch.
+        const slice = sliceAt(original, start, end, Math.round(p('slices')), p('sliceBy') === 1, pitch - 36)
+        if (!slice) return SILENT
+        ;[start, end] = slice
+        rate = 1
+      } else if (p('rand') > 0) start += (end - start) * p('rand') * 0.5 * ((count * 0.618034) % 1) // spread evenly, and the same in an export
+      const reverse = p('reverse') === 1
 
+      if (play === 1 || play === 3) {
+        const sample = shelve(ctx, `sample:${id}`, () => ({ rate: original.sampleRate, channels: Array.from({ length: original.numberOfChannels }, (_, ch) => original.getChannelData(ch)) }))
+        const stretch = play === 1
+        return workletVoice(ctx, 'grain-voice', {
+          sample, begin: start * original.sampleRate, end: end * original.sampleRate, reverse, rate, velocity, seed: count * 7 + pitch, loop: mode === 2, oneShot: mode === 0,
+          speed: p('speed'), size: p('grain'), density: stretch ? 2 : p('density'), spray: stretch ? 0.02 : p('spray'), width: stretch ? 0 : p('gwidth'), a: p('a'), d: p('d'), s: p('s'), r: p('r'),
+        }, when, filter)
+      }
+
+      let buffer = original
+      if (reverse) {
+        buffer = reversed(ctx, original)
+        ;[start, end] = [original.duration - end, original.duration - start]
+      }
+      if (mode === 2 && p('xfade') > 0) {
+        const faded = loopFaded(ctx, buffer, start, end, p('xfade'))
+        buffer = faded.buffer
+        end = faded.end
+      }
       const source = ctx.createBufferSource()
       source.buffer = buffer
       source.playbackRate.value = rate
       const amp = ctx.createGain()
       amp.gain.value = 0
-      const env = new Envelope(amp.gain, when, velocity, p('a'), 1, 1, p('r'))
+      const env = new Envelope(amp.gain, when, velocity, p('a'), p('d'), p('s'), p('r'))
       source.connect(amp).connect(filter)
       if (mode === 2) {
         source.loop = true
@@ -340,9 +393,7 @@ function createSampler(ctx: BaseAudioContext, initial: Device): InstrumentNode {
       source.onended = () => amp.disconnect()
       return {
         release(t) {
-          if (mode === 0 || t >= when + (end - start) / rate - 0.006) {
-            if (mode !== 2) return
-          }
+          if (mode === 0 || (mode !== 2 && t >= when + (end - start) / rate - 0.006)) return
           env.release(t)
           source.stop(t + p('r') * 2 + 0.05)
         },
@@ -463,5 +514,7 @@ export function createInstrument(ctx: BaseAudioContext, device: Device): Instrum
   if (device.type === 'drums') return createDrums(ctx, device)
   if (device.type === 'sampler') return createSampler(ctx, device)
   if (device.type === 'recorded') return createRecorded(ctx, device)
+  if (device.type === 'wave') return createWave(ctx, device)
+  if (device.type === 'kick') return createKick(ctx, device)
   return createSynth(ctx, device)
 }

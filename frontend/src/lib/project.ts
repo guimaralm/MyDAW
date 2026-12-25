@@ -63,7 +63,9 @@ export function bufferIdsOf(p: ProjectData): string[] {
   const visit = (d?: Device) => {
     if (d?.bufferId) ids.add(d.bufferId)
     for (const pad of Object.values(d?.pads ?? {})) ids.add(pad.bufferId)
+    for (const zone of d?.zones ?? []) ids.add(zone.bufferId)
   }
-  p.tracks.forEach((t) => visit(t.instrument))
+  for (const t of p.tracks) [t.instrument, ...t.devices].forEach(visit)
+  p.masterDevices.forEach(visit)
   return [...ids]
 }

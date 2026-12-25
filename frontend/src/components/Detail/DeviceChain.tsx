@@ -6,7 +6,7 @@ import { PADS } from '../../audio-engine/devices/drumKits'
 import {
   EFFECT_DEFS, deviceDef, isInstrument, padValue, paramValue, type ParamDef,
 } from '../../audio-engine/devices/params'
-import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../../audio-engine/devices/presets'
+import { makeDevice, presetsFor } from '../../audio-engine/devices/presets'
 import { computePeaks } from '../../audio-engine/waveformPeaks'
 import { placeDevice } from '../../lib/deviceActions'
 import { droppedFiles, getDragDevice, hasFiles, isDroppable } from '../../lib/drag'
@@ -96,7 +96,7 @@ function DrumPads({ device, owner }: { device: Device; owner: string }) {
   )
 }
 
-function SampleView({ device, owner }: { device: Device; owner: string }) {
+function SampleView({ device, owner, empty = 'Drop a sample here' }: { device: Device; owner: string; empty?: string }) {
   const buffer = device.bufferId ? bufferCache.get(device.bufferId) : undefined
   const W = 190
   const H = 74
@@ -110,12 +110,12 @@ function SampleView({ device, owner }: { device: Device; owner: string }) {
   return (
     <button
       type="button"
-      onClick={() => pickFile((f) => void loadSample(owner, f))}
+      onClick={() => pickFile((f) => void loadSample(owner, f, undefined, device.id))}
       onDragOver={(e) => hasFiles(e) && e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        void droppedFiles(e).then(([file]) => file && loadSample(owner, file))
+        void droppedFiles(e).then(([file]) => file && loadSample(owner, file, undefined, device.id))
       }}
       className="flex shrink-0 flex-col items-start gap-1"
       title="Click or drop a file to change the sample"
@@ -124,9 +124,9 @@ function SampleView({ device, owner }: { device: Device; owner: string }) {
         <path d={path} stroke="var(--accent)" />
         <rect x={0} width={start} height={H} fill="#000" opacity="0.6" />
         <rect x={end} width={W - end} height={H} fill="#000" opacity="0.6" />
-        {!buffer && <text x={W / 2} y={H / 2 + 4} textAnchor="middle" fontSize="11" fill="var(--text-dim)">Drop a sample here</text>}
+        {!buffer && <text x={W / 2} y={H / 2 + 4} textAnchor="middle" fontSize="11" fill="var(--text-dim)">{empty}</text>}
       </svg>
-      <span className="max-w-[190px] truncate text-[10px] text-[var(--text-dim)]">{device.sampleName ?? 'No sample'}</span>
+      <span className="max-w-[190px] truncate text-[10px] text-[var(--text-dim)]">{device.sampleName ?? (device.type === 'convolution' ? 'Built-in space' : device.zones?.length ? `${device.zones.length} samples by key and velocity` : 'No sample')}</span>
     </button>
   )
 }
@@ -152,7 +152,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
   const instrument = isInstrument(device.type)
   const groups = [...new Set(def.params.map((p) => p.group ?? ''))]
   const lanes = new Set(automation.filter((l) => l.trackId === owner && l.points.length).map((l) => l.target))
-  const presets = device.type === 'synth' ? SYNTH_PRESETS : EFFECT_PRESETS.filter((p) => p.type === device.type)
+  const presets = presetsFor(device.type)
 
   const control = (p: ParamDef) =>
     p.options ? (
@@ -215,7 +215,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
           <Select
             value=""
             title="Load a preset"
-            className="ml-auto h-6 max-w-[100px]"
+            className="ml-1 h-6 max-w-[100px]"
             options={[{ value: '', label: 'Presets' }, ...presets.map((p) => ({ value: p.name, label: p.name }))]}
             onChange={(name) => {
               const preset = presets.find((p) => p.name === name)
@@ -232,6 +232,12 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
       <div className="flex min-h-0 flex-1 gap-3 overflow-y-auto p-2">
         {device.type === 'drums' && <DrumPads device={device} owner={owner} />}
         {device.type === 'sampler' && <SampleView device={device} owner={owner} />}
+        {device.type === 'convolution' && (
+          <div className="flex flex-col gap-1">
+            <SampleView device={device} owner={owner} empty="Drop a recording to use its space" />
+            {device.bufferId && <button type="button" className="text-left text-[10px] text-[var(--text-dim)] underline-offset-2 hover:text-[var(--text)] hover:underline" onClick={() => updateDevice(owner, device.id, { bufferId: undefined, sampleName: undefined })}>Back to the built-in space</button>}
+          </div>
+        )}
         {device.type === 'eq' && <EqGraph device={device} onChange={(patch) => updateDevice(owner, device.id, { params: { ...device.params, ...patch } })} />}
         {groups.map((g) => {
           const params = def.params.filter((p) => (p.group ?? '') === g)
@@ -257,7 +263,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
             <DeviceReduction owner={owner} id={device.id} />
           </>
         )}
-        {device.type === 'limiter' && <DeviceReduction owner={owner} id={device.id} />}
+        {(device.type === 'limiter' || device.type === 'multicomp') && <DeviceReduction owner={owner} id={device.id} />}
       </div>
     </section>
   )

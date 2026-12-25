@@ -1,13 +1,16 @@
 import type { Device, EffectType } from '../../types/project'
 import { dbToLin } from '../../lib/music'
+import { impulseFor } from './impulses'
 import { glideTo } from './instruments'
-import { SYNC_BEATS, paramValue } from './params'
+import { SYNC_BEATS, paramDef, paramValue } from './params'
 
 export interface EffectNode {
   input: AudioNode
   output: AudioNode
   set(param: string, value: number, when: number): void
   setBpm?(bpm: number, when: number): void
+  /** The device changed in a way its parameters don't show, such as its sample. */
+  update?(device: Device): void
   /** Compressor: where the ducking signal goes. */
   sidechain?: AudioNode
   setKeyed?(keyed: boolean): void
@@ -90,12 +93,13 @@ function shaperCurve(kind: number): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(4097)
   for (let i = 0; i < curve.length; i++) {
     const x = ((i / 2048) - 1) * 4 // the shaper sees ±4, so drive has room before the table ends
-    curve[i] = kind === 1 ? Math.max(-1, Math.min(1, x)) : kind === 2 ? Math.sin((x * Math.PI) / 2) : Math.tanh(x)
+    curve[i] = kind === 3 ? (x > 0 ? 1 - Math.exp(-x * 1.2) : Math.tanh(x * 0.75)) : kind === 4 ? Math.sign(x) * Math.max(0, 1 - Math.exp(-(Math.abs(x) - 0.08) * 2.5)) : kind === 1 ? Math.max(-1, Math.min(1, x)) : kind === 2 ? Math.sin((x * Math.PI) / 2) : Math.tanh(x)
   }
   return curve
 }
 
-function build(ctx: BaseAudioContext, type: EffectType): Omit<EffectNode, 'set'> & { setters: Setters; setBpm?: EffectNode['setBpm'] } {
+function build(ctx: BaseAudioContext, device: Device): Omit<EffectNode, 'set'> & { setters: Setters; setBpm?: EffectNode['setBpm'] } {
+  const type = device.type as EffectType
   const sources: AudioScheduledSourceNode[] = []
   const dispose = () => sources.forEach((s) => s.stop())
   const biquad = (t: BiquadFilterType, freq = 1000, q = 0.707) => {
@@ -113,7 +117,82 @@ function build(ctx: BaseAudioContext, type: EffectType): Omit<EffectNode, 'set'>
   }
   const to = (param: AudioParam, map = (v: number) => v) => (v: number, when: number) => glideTo(param, map(v), when)
 
+  /** One processor between dry and wet, its knobs being the processor's parameters. */
+  const worklet = (name: string, params: string[], more: Setters = {}, shape: typeof blend = blend) => {
+    const b = shape(ctx)
+    const node = new AudioWorkletNode(ctx, name, STEREO)
+    const out = ctx.createGain()
+    b.input.connect(node).connect(out).connect(b.wet)
+    let reduction = 0
+    node.port.onmessage = (e: MessageEvent<{ reductionDb: number }>) => (reduction = e.data.reductionDb)
+    return {
+      input: b.input, output: b.output, node, getReductionDb: () => reduction,
+      dispose: () => {
+        node.disconnect()
+        node.port.close()
+      },
+      // The processors smooth what needs it.
+      setters: { ...Object.fromEntries(params.map((id) => [id, (v: number, when: number) => void node.parameters.get(id)!.setValueAtTime(v, Math.max(0, when))])), out: to(out.gain, dbToLin), mix: b.mix, ...more } as Setters,
+    }
+  }
+
   switch (type) {
+    case 'multidist':
+      return worklet('multi-distortion', ['type', 'lo', 'hi', 'dLow', 'dMid', 'dHigh', 'gLow', 'gMid', 'gHigh'])
+    case 'multicomp':
+      return worklet('multi-compressor', ['lo', 'hi', 'tLow', 'tMid', 'tHigh', 'ratio', 'up', 'attack', 'release', 'gLow', 'gMid', 'gHigh'])
+    case 'tape':
+      return worklet('tape', ['drive', 'wow', 'flutter', 'age', 'bump', 'hiss'])
+    case 'granular':
+      return worklet('grains', ['size', 'density', 'pitch', 'random', 'spray', 'delay', 'reverse', 'spread', 'feedback', 'freeze'], {}, dryWet)
+    case 'shifter':
+      return worklet('shifter', ['mode', 'hz', 'feedback', 'spread'])
+    case 'resonator':
+      return worklet('resonators', ['note', 'chord', 'decay', 'tone', 'width'], {}, dryWet)
+    case 'transient':
+      return worklet('transients', ['attack', 'sustain', 'speed'])
+    case 'stutter': {
+      const node = new AudioWorkletNode(ctx, 'repeat', STEREO)
+      const at = (id: string, map = (v: number) => v) => (v: number, when: number) => void node.parameters.get(id)!.setValueAtTime(map(v), Math.max(0, when))
+      let beats = 0.25
+      let bpm = 120
+      const retime = (when: number) => at('length')(Math.min(4, (beats * 60) / bpm), when)
+      return {
+        input: node, output: node, dispose: () => node.port.close(),
+        setBpm(v, when) { bpm = v; retime(when) },
+        setters: { hold: at('hold'), gate: at('gate'), fall: at('fall'), fade: at('fade'), reverse: at('reverse'), time: (v, when) => { beats = SYNC_BEATS[v]; retime(when) } },
+      }
+    }
+    case 'convolution': {
+      const b = dryWet(ctx)
+      const pre = ctx.createDelay(0.5)
+      const low = biquad('highpass', 120, 0.5)
+      const high = biquad('lowpass', 14000, 0.5)
+      const conv = ctx.createConvolver()
+      conv.normalize = false
+      b.input.connect(pre).connect(low).connect(conv).connect(high).connect(b.wet)
+      let current = device
+      let timer = 0
+      let shown = ''
+      const load = () => {
+        const p = (id: string) => paramValue(current, id)
+        const want = [current.bufferId, p('space'), p('size'), p('length'), p('reverse')].join()
+        if (want === shown) return
+        shown = want
+        conv.buffer = impulseFor(ctx, current, { space: Math.round(p('space')), size: p('size'), length: p('length'), reverse: p('reverse') === 1 })
+      }
+      load()
+      return {
+        input: b.input, output: b.output, dispose: () => window.clearTimeout(timer),
+        update(next) {
+          current = next
+          window.clearTimeout(timer)
+          if (ctx instanceof OfflineAudioContext) load()
+          else timer = window.setTimeout(load, 120)
+        },
+        setters: { pre: to(pre.delayTime), low: to(low.frequency), high: to(high.frequency), mix: b.mix },
+      }
+    }
     case 'eq': {
       const hp = biquad('highpass')
       const ls = biquad('lowshelf')
@@ -184,7 +263,7 @@ function build(ctx: BaseAudioContext, type: EffectType): Omit<EffectNode, 'set'>
       const drive = ctx.createGain()
       const shaper = ctx.createWaveShaper()
       const out = ctx.createGain()
-      shaper.oversample = '2x'
+      shaper.oversample = '4x'
       b.input.connect(drive).connect(shaper).connect(out).connect(b.wet)
       return {
         input: b.input, output: b.output, dispose,
@@ -421,10 +500,65 @@ function build(ctx: BaseAudioContext, type: EffectType): Omit<EffectNode, 'set'>
   }
 }
 
+/** Lets an effect work on the middle or the sides only: what both channels share, or how they differ. */
+function placed(ctx: BaseAudioContext, inner: { input: AudioNode; output: AudioNode }): { input: AudioNode; output: AudioNode; set: (where: number) => void } {
+  const input = new GainNode(ctx, { channelCount: 2, channelCountMode: 'explicit' })
+  const output = new GainNode(ctx, { channelCount: 2, channelCountMode: 'explicit' })
+  let parts: AudioNode[] = []
+  let now = -1
+  return {
+    input, output,
+    set(where) {
+      if (where === now) return
+      now = where
+      input.disconnect()
+      inner.output.disconnect()
+      parts.forEach((n) => n.disconnect())
+      parts = []
+      if (where === 0) {
+        input.connect(inner.input)
+        inner.output.connect(output)
+        return
+      }
+      const gain = (v: number) => {
+        const g = new GainNode(ctx, { gain: v, channelCount: 1, channelCountMode: 'explicit' })
+        parts.push(g)
+        return g
+      }
+      const split = ctx.createChannelSplitter(2)
+      const mid = gain(1)
+      const side = gain(1)
+      input.connect(split)
+      split.connect(gain(0.5), 0).connect(mid)
+      split.connect(gain(0.5), 1).connect(mid)
+      split.connect(gain(0.5), 0).connect(side)
+      split.connect(gain(-0.5), 1).connect(side)
+      const [worked, other] = where === 1 ? [mid, side] : [side, mid]
+      worked.connect(inner.input)
+      const back = gain(1)
+      inner.output.connect(back)
+      const [m, s] = where === 1 ? [back, other] : [other, back]
+      const merge = ctx.createChannelMerger(2)
+      m.connect(merge, 0, 0)
+      m.connect(merge, 0, 1)
+      s.connect(merge, 0, 0)
+      s.connect(gain(-1)).connect(merge, 0, 1)
+      merge.connect(output)
+      parts.push(split, merge)
+    },
+  }
+}
+
 export function createEffect(ctx: BaseAudioContext, device: Device): EffectNode {
-  const { setters, ...node } = build(ctx, device.type as EffectType)
+  const { setters, ...node } = build(ctx, device)
+  if (paramDef(device.type, 'ms')) {
+    const place = placed(ctx, { input: node.input, output: node.output })
+    node.input = place.input
+    node.output = place.output
+    setters.ms = place.set
+  }
   // The first values are set before anything else so the effect never sounds half-configured.
-  for (const id of Object.keys(setters)) setters[id](paramValue(device, id), 0)
+  for (const id of Object.keys(setters)) if (paramDef(device.type, id)) setters[id](paramValue(device, id), 0)
   return {
     ...node,
     set(param, value, when) {

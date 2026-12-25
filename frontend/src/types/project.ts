@@ -13,7 +13,29 @@ export type EffectType =
   | 'crusher'
   | 'utility'
   | 'limiter'
-export type InstrumentType = 'synth' | 'drums' | 'sampler' | 'recorded'
+  | 'multidist'
+  | 'multicomp'
+  | 'tape'
+  | 'convolution'
+  | 'granular'
+  | 'shifter'
+  | 'resonator'
+  | 'transient'
+  | 'stutter'
+export type InstrumentType = 'synth' | 'drums' | 'sampler' | 'recorded' | 'wave' | 'kick'
+
+/** One recording of a multisampled instrument, and when to use it. Several for the same notes take turns. */
+export interface Zone {
+  bufferId: string
+  name: string
+  /** The key it was played at. */
+  root: number
+  lo: number
+  hi: number
+  /** 0..1 */
+  velLo: number
+  velHi: number
+}
 
 /** One unit in a track's chain. `params` only holds values that differ from the definition's default. */
 export interface Device {
@@ -25,7 +47,9 @@ export interface Device {
   auto?: boolean
   /** Compressor only: duck from this track's signal instead of its own. */
   sidechainTrackId?: string
-  /** Sampler: the sample it plays. */
+  /** Sampler: more recordings, by key and velocity. They replace the single sample. */
+  zones?: Zone[]
+  /** Sampler: the sample it plays. Convolution: a recorded space of one's own. */
   bufferId?: string
   sampleName?: string
   /** Drum rack: user samples replacing the synthesized sound of a pad, by MIDI pitch. */

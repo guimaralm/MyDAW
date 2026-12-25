@@ -7,6 +7,7 @@ const bar = z.number().min(1).max(10000)
 const bars = z.number().positive().max(10000)
 const db = z.number().min(-60).max(6)
 const params = z.record(z.string(), z.union([z.number(), z.string()])).describe('Parameter ids and values; see list_sounds with device. Choices also take their name.')
+const INSTRUMENT = z.enum(['synth', 'wave', 'kick', 'drums', 'recorded', 'sampler']).describe('wave: the deep synth, with morphing wavetables, FM, sync, sub, noise, eight filters and a modulation matrix. kick: builds techno kicks from pitch fall, click, distortion and rumble; the note is C1. synth: simple analog. recorded: real piano, guitars, basses, strings, winds. sampler: plays a sample on the keys, sliced, stretched or in grains')
 const mixer = {
   volume_db: db.optional().describe('Fader. 0 is unity, -60 is silence'),
   pan: z.number().min(-1).max(1).optional(),
@@ -74,12 +75,12 @@ export const TOOLS = {
   },
   add_track: {
     title: 'Add a track', annotations: EDIT,
-    input: { name: z.string().min(1).max(60), kind: z.enum(['midi', 'audio', 'return']).optional(), instrument: z.enum(['synth', 'drums', 'recorded']).optional().describe('recorded: real piano, guitars, basses, strings, winds'), preset: z.string().optional().describe('Synth preset, drum kit or recorded instrument name'), params: params.optional(), ...mixer },
+    input: { name: z.string().min(1).max(60), kind: z.enum(['midi', 'audio', 'return']).optional(), instrument: INSTRUMENT.optional(), preset: z.string().optional().describe('A synth, wave or kick preset, a drum kit or a recorded instrument, by name from list_sounds'), params: params.optional(), ...mixer },
     description: 'Add a track. MIDI tracks (the default) play an instrument; return tracks hold effects that others send to.',
   },
   update_track: {
     title: 'Change a track', annotations: EDIT,
-    input: { track, name: z.string().min(1).max(60).optional(), instrument: z.enum(['synth', 'drums', 'recorded', 'sampler']).optional(), preset: z.string().optional(), params: params.optional().describe('Only together with instrument or preset. To turn a single knob use set_device.'), position: z.number().int().min(1).optional().describe('Place in the track list, from 1'), ...mixer },
+    input: { track, name: z.string().min(1).max(60).optional(), instrument: INSTRUMENT.optional(), preset: z.string().optional(), params: params.optional().describe('Only together with instrument or preset. To turn a single knob use set_device.'), position: z.number().int().min(1).optional().describe('Place in the track list, from 1'), ...mixer },
     description: 'Rename a track, set its level, pan, mute, solo, sends or place, or load another instrument or preset.',
   },
   delete_track: { title: 'Delete a track', annotations: REMOVE, input: { track }, description: 'Delete a track and everything on it.' },
@@ -105,7 +106,7 @@ export const TOOLS = {
   },
   add_effect: {
     title: 'Add an effect', annotations: EDIT,
-    input: { track: trackOrMaster, type: z.enum(['eq', 'compressor', 'filter', 'saturator', 'delay', 'reverb', 'chorus', 'phaser', 'tremolo', 'crusher', 'utility', 'limiter']), preset: z.string().optional(), params: params.optional(), sidechain_track: track.optional().describe('Compressor: duck from this track, usually the kick'), position: z.number().int().min(1).optional() },
+    input: { track: trackOrMaster, type: z.enum(['eq', 'compressor', 'filter', 'saturator', 'delay', 'reverb', 'chorus', 'phaser', 'tremolo', 'crusher', 'utility', 'limiter', 'multidist', 'multicomp', 'tape', 'convolution', 'granular', 'shifter', 'resonator', 'transient', 'stutter']), preset: z.string().optional(), params: params.optional(), sidechain_track: track.optional().describe('Compressor: duck from this track, usually the kick'), position: z.number().int().min(1).optional() },
     description: 'Add an effect to a track, a return or the master, at the end of the chain unless position is given.',
   },
   set_device: {
