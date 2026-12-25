@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { openProjectData } from '../../actions'
 import { EFFECT_DEFS, INSTRUMENT_DEFS } from '../../audio-engine/devices/params'
 import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../../audio-engine/devices/presets'
-import { RECORDED } from '../../audio-engine/devices/recorded'
+import { RECORDED, RECORDED_GROUPS } from '../../audio-engine/devices/recorded'
 import { placeDevice } from '../../lib/deviceActions'
 import { setDragDevice, type DragDevice } from '../../lib/drag'
 import { EXAMPLE_SONGS, buildSong } from '../../lib/exampleSongs'
@@ -10,13 +10,20 @@ import { STYLES, buildStyle } from '../../lib/starters'
 import { useProjectStore } from '../../stores/projectStore'
 import { useUiStore } from '../../stores/uiStore'
 import { Icon } from '../ui/Icon'
+import { OnlineSounds } from './OnlineSounds'
 
 interface Item extends DragDevice {
   hint?: string
 }
-const SECTIONS: { title: string; items: Item[] }[] = [
+const REAL = 'Real instruments'
+/** Sections with a parent fold inside it. */
+const SECTIONS: { title: string; parent?: string; items: Item[] }[] = [
   { title: 'Instruments', items: Object.values(INSTRUMENT_DEFS).filter((d) => d.type !== 'recorded').map((d) => ({ type: d.type, name: d.name, params: {}, hint: d.hint })) },
-  { title: 'Real instruments', items: RECORDED.map((r, inst) => ({ type: 'recorded', name: r.name, params: { inst }, hint: `${r.group}, recorded` })) },
+  { title: REAL, items: [] },
+  ...RECORDED_GROUPS.map((group) => ({
+    title: group, parent: REAL,
+    items: RECORDED.flatMap((r, inst): Item[] => (r.group === group ? [{ type: 'recorded', name: r.name, params: { inst }, hint: `${group}, recorded` }] : [])),
+  })),
   { title: 'Synth presets', items: SYNTH_PRESETS.map((p) => ({ type: 'synth', ...p })) },
   { title: 'Drum kits', items: INSTRUMENT_DEFS.drums.params[0].options!.map((k, i) => ({ type: 'drums', name: `Kit ${k}`, params: { kit: i } })) },
   { title: 'Effects', items: Object.values(EFFECT_DEFS).map((d) => ({ type: d.type, name: d.name, params: {}, hint: d.hint })) },
@@ -25,8 +32,15 @@ const SECTIONS: { title: string; items: Item[] }[] = [
 
 export function Browser() {
   const [query, setQuery] = useState('')
-  const [closed, setClosed] = useState<Set<string>>(new Set(['Synth presets', 'Effect presets']))
+  const [online, setOnline] = useState(false)
+  const [asked, setAsked] = useState(0)
+  const [closed, setClosed] = useState<Set<string>>(new Set(['Synth presets', 'Effect presets', ...RECORDED_GROUPS.slice(1)]))
   const q = query.trim().toLowerCase()
+  const searchOnline = (text: string) => {
+    setQuery(text)
+    setOnline(true)
+    setAsked((n) => n + 1)
+  }
 
   function add(item: Item) {
     const { selectedTrackId } = useUiStore.getState()
@@ -37,20 +51,30 @@ export function Browser() {
 
   return (
     <aside className="flex w-[196px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--bg-panel)]">
-      <div className="p-2">
+      <div className="space-y-2 p-2">
+        <div className="flex rounded-lg bg-[var(--bg-app)] p-0.5" role="tablist" aria-label="Where to look for sounds">
+          {[false, true].map((tab) => (
+            <button key={String(tab)} type="button" role="tab" aria-selected={online === tab} onClick={() => setOnline(tab)} className={`flex-1 rounded-md py-1 text-[11px] ${online === tab ? 'bg-[var(--bg-raised-hover)] text-[var(--text)]' : 'text-[var(--text-dim)] hover:text-[var(--text)]'}`}>
+              {tab ? 'Online' : 'Library'}
+            </button>
+          ))}
+        </div>
         <input
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search sounds"
+          onKeyDown={(e) => e.key === 'Enter' && q && searchOnline(query)}
+          placeholder={online ? 'Search online, then Enter' : 'Search sounds'}
           aria-label="Search sounds"
           className="w-full rounded-lg bg-[var(--bg-app)] px-2.5 py-1.5 text-xs placeholder:text-[var(--text-faint)] focus:outline focus:outline-1 focus:outline-[var(--accent)]"
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+      {online && <OnlineSounds query={query} asked={asked} onSearch={searchOnline} />}
+      <div className={`min-h-0 flex-1 overflow-y-auto pb-3 ${online ? 'hidden' : ''}`}>
         {SECTIONS.map((section) => {
           const items = section.items.filter((i) => !q || `${i.name} ${i.hint ?? ''}`.toLowerCase().includes(q))
-          if (!items.length) return null
+          if (section.parent && !q && closed.has(section.parent)) return null
+          if (!items.length && (q || section.title !== REAL)) return null
           const isOpen = !!q || !closed.has(section.title)
           return (
             <div key={section.title}>
@@ -62,10 +86,11 @@ export function Browser() {
                   if (!next.delete(section.title)) next.add(section.title)
                   return next
                 })}
-                className="flex w-full items-center gap-1.5 px-3 pb-1 pt-2.5 text-left text-[11px] font-semibold text-[var(--text-dim)] hover:text-[var(--text)]"
+                className={`flex w-full items-center gap-1.5 text-left text-[11px] text-[var(--text-dim)] hover:text-[var(--text)] ${section.parent && !q ? 'py-1 pl-6 pr-3' : 'px-3 pb-1 pt-2.5 font-semibold'}`}
               >
                 <Icon name="chevron" size={12} className={`transition-transform ${isOpen ? 'rotate-90' : ''}`} />
                 {section.title}
+                {section.parent && <span className="ml-auto font-normal text-[var(--text-faint)]">{items.length}</span>}
               </button>
               {isOpen && items.map((item) => (
                 <button
@@ -76,7 +101,7 @@ export function Browser() {
                   onDoubleClick={() => add(item)}
                   onKeyDown={(e) => e.key === 'Enter' && add(item)}
                   title={`${item.hint ? `${item.hint}. ` : ''}Drag onto a track, or double-click to add`}
-                  className="mx-1.5 block w-[calc(100%-12px)] cursor-grab truncate rounded-md py-1 pl-6 pr-2 text-left text-xs text-[var(--text)] hover:bg-[var(--bg-raised)] focus-visible:bg-[var(--bg-raised)]"
+                  className={`mx-1.5 block w-[calc(100%-12px)] cursor-grab truncate rounded-md py-1 pr-2 text-left text-xs text-[var(--text)] hover:bg-[var(--bg-raised)] focus-visible:bg-[var(--bg-raised)] ${section.parent && !q ? 'pl-9' : 'pl-6'}`}
                 >
                   {item.name}
                 </button>
@@ -84,6 +109,11 @@ export function Browser() {
             </div>
           )
         })}
+        {q && (
+          <button type="button" onClick={() => searchOnline(query)} className="mx-1.5 mt-2 block w-[calc(100%-12px)] truncate rounded-md px-1.5 py-1.5 text-left text-xs text-[var(--text-dim)] hover:bg-[var(--bg-raised)] hover:text-[var(--text)]">
+            Find “{query.trim()}” online
+          </button>
+        )}
         {!q && (
           <div>
             {[

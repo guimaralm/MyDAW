@@ -12,7 +12,10 @@ string-section.bin
   Changes: trimmed, looped, level-adjusted and re-encoded.
 
 Everything else
-  MS Basic / MuseScore_General, MIT licence. Selected instruments, repackaged. Notices:
+  MS Basic / MuseScore_General, MIT licence. Selected instruments and drum
+  kits, repackaged; short recordings re-encoded with their loop repeated. Parts of it are public domain
+  or CC0: MuseScore Drumline samples by S. Christian Collins & Amir Oosman, Splendid Grand Piano from
+  AKAI, and cymbals from the Versilian Community Sample Library by Sam Gossner. Notices:
 
 # MuseScore_General.sf2
 ---

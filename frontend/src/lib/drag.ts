@@ -1,3 +1,5 @@
+import { toast } from '../stores/uiStore'
+import { downloadSound } from './onlineSounds'
 import type { EffectType, InstrumentType } from '../types/project'
 
 /** Follow the pointer from a pointerdown until it is released. */
@@ -29,5 +31,24 @@ export const getDragDevice = (e: React.DragEvent): DragDevice | null => {
   const raw = e.dataTransfer.getData(MIME)
   return raw ? (JSON.parse(raw) as DragDevice) : null
 }
-export const isDroppable = (e: React.DragEvent): boolean =>
-  e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(MIME)
+
+/** A sound from the online search, on its way to a track or a pad. */
+const SOUND_MIME = 'application/x-mydaw-sound'
+export const setDragSound = (e: React.DragEvent, sound: { url: string; name: string }): void => {
+  e.dataTransfer.setData(SOUND_MIME, JSON.stringify(sound))
+  e.dataTransfer.effectAllowed = 'copy'
+}
+/** Files dropped from the computer, or the online sound being dragged. Call it during the drop event. */
+export async function droppedFiles(e: React.DragEvent): Promise<File[]> {
+  const files = Array.from(e.dataTransfer.files)
+  const raw = e.dataTransfer.getData(SOUND_MIME)
+  if (!raw) return files
+  try {
+    return [await downloadSound(JSON.parse(raw) as { url: string; name: string })]
+  } catch (error) {
+    toast((error as Error).message, true)
+    return []
+  }
+}
+export const hasFiles = (e: React.DragEvent): boolean => e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(SOUND_MIME)
+export const isDroppable = (e: React.DragEvent): boolean => hasFiles(e) || e.dataTransfer.types.includes(MIME)

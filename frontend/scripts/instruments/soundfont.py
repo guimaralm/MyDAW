@@ -11,7 +11,8 @@ def load(p):
             i=b[o:o+4].decode('latin1'); n=struct.unpack('<I',b[o+4:o+8])[0]
             if i in('LIST','RIFF'): walk(o+12,o+8+n)
             else: d[i]=(o+8,n)
-            o+=8+n+(n&1)
+            o+=8+n
+            if n&1 and b[o:o+1]==b'\0': o+=1  # some writers leave out the padding byte
     walk(0,len(b))
     def rec(k,f):
         o,n=d[k]; s=struct.calcsize(f); return [struct.unpack(f,b[o+i:o+i+s]) for i in range(0,n-s+1,s)]

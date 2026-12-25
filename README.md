@@ -31,12 +31,17 @@ The frontend looks for it at `http://localhost:8000`. Set `VITE_API_BASE` at bui
 
 - **Arrangement and Session.** A timeline, plus a grid of clips and scenes that launch in time. Press record while you jam and the performance lands in the arrangement.
 - **MIDI.** Piano roll with scale highlighting, step grid with accents, quantize, swing, MIDI keyboards (Web MIDI) and a typing keyboard.
-- **Instruments.** 24 recorded ones (piano, guitars, basses, strings, winds, mallets, choir), Analog (synth), Drum Rack (four synthesized kits, an acoustic one, or your own samples) and Simpler (sampler).
+- **Instruments.** 128 recorded ones covering General MIDI (pianos, organs, guitars, basses, strings, winds, world instruments, voices), Analog (synth), Drum Rack (four synthesized kits, eight recorded ones, or your own samples) and Simpler (sampler).
 - **Make it sound good.** One button for a raw MIDI file: picks a sound for each track, cleans up the notes, mixes and masters. Compare before and after, and undo.
 - **Effects.** EQ, compressor with sidechain, filter, saturator, echo, reverb, chorus, phaser, auto pan, bit crusher, utility and limiter, on tracks, returns and the master. Parameters can be automated.
 - **Audio.** Recording, tempo detection, warping to the project tempo, transpose, fades, cropping.
 - **Example songs.** Six finished tracks to take apart (bakalao, cumbia, deep house, dark electronics, lo-fi, drum & bass) and four techno starting points.
 - **Mastering.** EQ, compressor, limiter and LUFS metering.
+
+
+### Online sounds
+
+The **Online** tab of the browser panel searches [Freesound](https://freesound.org) for public-domain (CC0) sounds: listen, then drag them onto a track or a drum pad. For everyday use, get a free [Freesound API key](https://freesound.org/apiv2/apply) and set it as `FREESOUND_API_KEY` in the environment of your deployment; it never reaches the browser. Without a key, searches go to [Openverse](https://openverse.org), which allows about ten a day per person.
 
 ## Importing and exporting
 

@@ -124,6 +124,16 @@ export const TOOLS = {
     input: { action: z.enum(['list', 'save', 'new', 'open', 'open_example']), name: z.string().max(80).optional(), discard_current: discard },
     description: 'List, save or open projects kept in the browser, open an example song, or start a new project. Opening and new replace what is open.',
   },
+  search_sounds: {
+    title: 'Search free sounds', annotations: { ...READ, openWorldHint: true },
+    input: { query: z.string().min(1).max(100).describe('A few English words: "vinyl crackle", "crowd cheer"'), kind: z.enum(['any', 'hit', 'loop']).optional().describe('hit: under 2.5 seconds'), page: z.number().int().min(1).max(20).optional() },
+    description: 'Search recorded sounds on Freesound that are free for any use: percussion, voices, textures, effects, loops. Searches may be limited per day, so make each one count.',
+  },
+  add_sound: {
+    title: 'Add a found sound', annotations: { ...EDIT, openWorldHint: true },
+    input: { sound: z.string().describe('Id from search_sounds'), track: track.optional().describe('An audio track; without one a new track is made. With pad, a track with a drum rack'), start_bar: bar.optional(), pad: z.string().optional().describe('Put it on this drum pad instead of the arrangement') },
+    description: 'Download a sound found with search_sounds and place it in the arrangement, or on a drum pad.',
+  },
   import_file: {
     title: 'Import a file', annotations: { ...EDIT, openWorldHint: true },
     input: { path: z.string().describe('Absolute path on this computer: .mid, .wav, .mp3, .flac, .ogg, .m4a, .aiff, or a .zip of them'), track: track.optional(), start_bar: bar.optional() },

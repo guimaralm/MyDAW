@@ -1,5 +1,5 @@
 import { SYNTH_PRESETS, makeDevice } from '../audio-engine/devices/presets'
-import { ACOUSTIC_KIT_INDEX, recordedIndex } from '../audio-engine/devices/recorded'
+import { ACOUSTIC_KIT_INDEX, RECORDED_KITS, recordedIndex } from '../audio-engine/devices/recorded'
 import type { Clip, Device, EffectType, ProjectData, SessionClip, Track } from '../types/project'
 import { clipEnd, occurrences } from './clipOps'
 import { makeTrack } from './project'
@@ -41,7 +41,10 @@ export interface Style {
   human: boolean
 }
 
-const acousticKit = kit('Acoustic kit', ACOUSTIC_KIT_INDEX)
+const recordedKit = (name: string) => kit(`${name} kit`, ACOUSTIC_KIT_INDEX + RECORDED_KITS.findIndex((k) => k.name === name))
+const acousticKit = recordedKit('Acoustic')
+const brushKit = recordedKit('Brushes')
+const orchestraKit = recordedKit('Orchestra')
 export const STYLES: Style[] = [
   {
     id: 'band', name: 'Live band', hint: 'Acoustic drums, electric bass, piano and strings', lufs: -12, duck: 2, human: true,
@@ -66,7 +69,7 @@ export const STYLES: Style[] = [
   {
     id: 'acoustic', name: 'Acoustic', hint: 'Nylon guitar, upright bass, flute and soft drums', lufs: -14, duck: 1, human: true,
     sounds: {
-      kick: [acousticKit], drums: [acousticKit],
+      kick: [brushKit], drums: [brushKit],
       bass: [real('Upright Bass', 24, 60)],
       chords: [real('Nylon Guitar', 40, 84), real('Grand Piano', 24, 108), real('Steel Guitar', 40, 84)],
       pad: [real('String Section', 36, 91), real('Choir', 45, 84)],
@@ -76,7 +79,7 @@ export const STYLES: Style[] = [
   {
     id: 'orchestra', name: 'Cinematic', hint: 'String section, choir, brass and harp', lufs: -14, duck: 1, human: true,
     sounds: {
-      kick: [acousticKit], drums: [acousticKit],
+      kick: [orchestraKit], drums: [orchestraKit],
       bass: [real('Cello', 36, 60), real('String Section', 24, 60)],
       chords: [real('String Section', 36, 91), real('Harp', 28, 96), real('Grand Piano', 24, 108)],
       pad: [real('Choir', 45, 84), real('String Section', 36, 91)],

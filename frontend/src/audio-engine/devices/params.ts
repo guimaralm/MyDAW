@@ -1,5 +1,5 @@
 import type { Device, EffectType, InstrumentType } from '../../types/project'
-import { RECORDED } from './recorded'
+import { RECORDED, RECORDED_KITS } from './recorded'
 
 export interface ParamDef {
   id: string
@@ -81,9 +81,9 @@ export const INSTRUMENT_DEFS: Record<InstrumentType, DeviceDef> = {
   drums: {
     type: 'drums',
     name: 'Drum Rack',
-    hint: '16 pads: synthesized kits, a recorded acoustic kit, or your own samples',
+    hint: '16 pads: synthesized kits, recorded kits, or your own samples',
     params: [
-      choice('kit', 'Kit', ['Nave', '808', '909', 'Hard', 'Acoustic'], 0),
+      choice('kit', 'Kit', ['Nave', '808', '909', 'Hard', ...RECORDED_KITS.map((k) => k.name)], 0),
       db('vol', 'Volume', -36, 6, -3),
     ],
   },

@@ -9,7 +9,7 @@ import type { ParamDef } from '../../audio-engine/devices/params'
 import { faderToNorm, formatDb, normToFader } from '../../lib/automationTargets'
 import { uid } from '../../lib/clipOps'
 import { placeDevice } from '../../lib/deviceActions'
-import { getDragDevice, isDroppable } from '../../lib/drag'
+import { droppedFiles, getDragDevice, isDroppable } from '../../lib/drag'
 import { trackTone } from '../../lib/stemColors'
 import { useAnimationFrame } from '../../lib/useAnimationFrame'
 import { useMasteringStore } from '../../stores/masteringStore'
@@ -59,7 +59,7 @@ function Slot({ track, scene, clip }: { track: Track; scene: Scene; clip?: Sessi
       if (device) return placeDevice(device, track.id)
       const moved = e.dataTransfer.getData('application/x-mydaw-slot')
       if (moved) return moveSlot(moved, track, scene.id, e.altKey)
-      void importFiles(Array.from(e.dataTransfer.files), { trackId: track.id, sceneId: scene.id })
+      void droppedFiles(e).then((files) => importFiles(files, { trackId: track.id, sceneId: scene.id }))
     },
   }
 
@@ -221,7 +221,7 @@ export function SessionView() {
         e.preventDefault()
         const device = getDragDevice(e)
         if (device) placeDevice(device, null)
-        else if (scenes[0]) void importFiles(Array.from(e.dataTransfer.files), { sceneId: scenes[0].id })
+        else if (scenes[0]) void droppedFiles(e).then((files) => importFiles(files, { sceneId: scenes[0].id }))
       }}
     >
       {lanes.map((track) => (

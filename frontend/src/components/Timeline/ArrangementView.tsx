@@ -8,7 +8,7 @@ import { makeDevice } from '../../audio-engine/devices/presets'
 import { automationTargets } from '../../lib/automationTargets'
 import { clipEnd } from '../../lib/clipOps'
 import { placeDevice } from '../../lib/deviceActions'
-import { getDragDevice, isDroppable, trackPointer } from '../../lib/drag'
+import { droppedFiles, getDragDevice, isDroppable, trackPointer } from '../../lib/drag'
 import { adaptiveGrid, formatBars } from '../../lib/music'
 import { describeTrack, trackTone } from '../../lib/stemColors'
 import { useAnimationFrame } from '../../lib/useAnimationFrame'
@@ -295,9 +295,9 @@ export function ArrangementView({ onCropAll, onPolish }: { onCropAll: () => void
       placeDevice(device, row?.track.id ?? null)
       return
     }
-    const files = Array.from(e.dataTransfer.files)
     const overHeader = e.clientX - scrollRef.current!.getBoundingClientRect().left < HEADER_W
-    void importFiles(files, { trackId: row?.track.id, at: overHeader ? 0 : snap(timeAt(e.clientX)) })
+    const target = { trackId: row?.track.id, at: overHeader ? 0 : snap(timeAt(e.clientX)) }
+    void droppedFiles(e).then((files) => importFiles(files, target))
   }
 
   // --- Context menu --------------------------------------------------------------------------

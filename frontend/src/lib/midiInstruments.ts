@@ -1,5 +1,5 @@
 import { SYNTH_PRESETS, makeDevice } from '../audio-engine/devices/presets'
-import { ACOUSTIC_KIT_INDEX, recordedIndex } from '../audio-engine/devices/recorded'
+import { ACOUSTIC_KIT_INDEX, RECORDED, RECORDED_KITS, recordedIndex } from '../audio-engine/devices/recorded'
 import type { Device } from '../types/project'
 import type { MidiFileTrack } from './midiFile'
 
@@ -29,28 +29,30 @@ const BY_NAME: { match: RegExp; make: () => Device; color: string }[] = [
   { match: /lead|melod|sirena|voz|vocal/i, make: () => preset('Supersaw Lead'), color: '#c084fc' },
 ]
 
-/** General MIDI programs, as the last program of each run that shares a sound. */
-const GM: [last: number, make: () => Device][] = [
-  [3, () => real('Grand Piano')], [7, () => real('Electric Piano')], [10, () => real('Glockenspiel')], [11, () => real('Vibraphone')],
-  [15, () => real('Marimba')], [20, () => real('Rock Organ')], [23, () => real('Accordion')], [24, () => real('Nylon Guitar')],
-  [25, () => real('Steel Guitar')], [28, () => real('Clean Electric Guitar')], [31, () => real('Distorted Guitar')], [32, () => real('Upright Bass')],
-  [35, () => real('Electric Bass')], [37, () => real('Slap Bass')], [39, () => preset('Rolling Bass')], [41, () => real('Violin')],
-  [43, () => real('Cello')], [45, () => real('String Section')], [47, () => real('Harp')], [51, () => real('String Section')], [54, () => real('Choir')],
-  [55, () => preset('Rave Stab')], [56, () => real('Trumpet')], [58, () => real('Brass Section')], [59, () => real('Trumpet')], [63, () => real('Brass Section')],
-  [67, () => real('Tenor Sax')], [71, () => real('Clarinet')], [79, () => real('Flute')], [87, () => preset('Supersaw Lead')], [95, () => preset('Warm Pad')],
-  [118, () => preset('Pluck')], [127, () => preset('Noise Riser')],
-]
+/** General MIDI programs that share a recording, and those a synth plays better. */
+const SAME: Record<number, number> = { 1: 0, 3: 0, 49: 48, 51: 50, 63: 62, 90: 50, 110: 40, 118: 117 }
+const SYNTHS: Record<number, string> = { 81: 'Supersaw Lead', 89: 'Warm Pad' }
+export function programSound(program: number): Device {
+  if (SYNTHS[program]) return preset(SYNTHS[program])
+  return makeDevice('recorded', { inst: Math.max(0, RECORDED.findIndex((r) => r.gm === (SAME[program] ?? program))) })
+}
+/** The kit for a drum channel's program: files use the first number of each family of eight, or one inside it. */
+function kitFor(program: number): number {
+  const at = RECORDED_KITS.findIndex((k) => k.gm === program)
+  const family = RECORDED_KITS.findIndex((k) => k.gm === program - (program % 8))
+  return ACOUSTIC_KIT_INDEX + Math.max(0, at < 0 ? family : at)
+}
 
 /** Pick a sound for an imported part: by its program number, then its name, then its register. */
 export function instrumentFor(track: MidiFileTrack): { device: Device; color: string } {
   const named = BY_NAME.find((b) => b.match.test(track.name))
   // A file that says which instruments play was written for real ones, drums included.
-  if (track.isDrums) return { device: makeDevice('drums', track.program === null ? {} : { kit: ACOUSTIC_KIT_INDEX }), color: named?.color ?? '#ff5a46' }
-  const program = track.program === null ? undefined : GM.find(([last]) => track.program! <= last)![1]
+  if (track.isDrums) return { device: makeDevice('drums', track.program === null ? {} : { kit: kitFor(track.program) }), color: named?.color ?? '#ff5a46' }
+  const program = track.program === null ? undefined : programSound(track.program)
   // Program 0 is what programs write when nobody chose, so a telling name beats it.
-  if (program && track.program) return { device: program(), color: named?.color ?? '#c084fc' }
+  if (program && track.program) return { device: program, color: named?.color ?? '#c084fc' }
   if (named) return { device: named.make(), color: named.color }
-  if (program) return { device: program(), color: '#c084fc' }
+  if (program) return { device: program, color: '#c084fc' }
   const average = track.notes.reduce((s, n) => s + n.pitch, 0) / track.notes.length
   return average < 48 ? { device: preset('Rolling Bass'), color: '#ff7d42' } : { device: preset('Pluck'), color: '#7ee0a1' }
 }

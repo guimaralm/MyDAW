@@ -16,6 +16,7 @@ import { ContextMenu } from './components/Timeline/ContextMenu'
 import { CropModal } from './components/Timeline/CropModal'
 import { restoreBridge } from './remote/bridge'
 import { restoreRelay } from './remote/relay'
+import { droppedFiles, hasFiles } from './lib/drag'
 import { useProjectStore } from './stores/projectStore'
 import { setUi, toast, useUiStore } from './stores/uiStore'
 import { Icon } from './components/ui/Icon'
@@ -75,7 +76,7 @@ export default function App() {
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault()
-              if (e.dataTransfer.files.length) void importFiles(Array.from(e.dataTransfer.files))
+              if (hasFiles(e)) void droppedFiles(e).then((files) => importFiles(files))
             }}
           >
             {browserOpen && <Browser />}

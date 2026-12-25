@@ -9,13 +9,14 @@ import {
 import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../../audio-engine/devices/presets'
 import { computePeaks } from '../../audio-engine/waveformPeaks'
 import { placeDevice } from '../../lib/deviceActions'
-import { getDragDevice, isDroppable } from '../../lib/drag'
+import { droppedFiles, getDragDevice, hasFiles, isDroppable } from '../../lib/drag'
 import { useAnimationFrame } from '../../lib/useAnimationFrame'
 import { useProjectStore } from '../../stores/projectStore'
 import { setUi } from '../../stores/uiStore'
 import type { Device, EffectType, Track } from '../../types/project'
 import { Icon } from '../ui/Icon'
 import { Knob } from '../ui/Knob'
+import { RECORDED } from '../../audio-engine/devices/recorded'
 import { Select } from '../ui/Select'
 import { EqGraph } from './EqGraph'
 
@@ -53,12 +54,12 @@ function DrumPads({ device, owner }: { device: Device; owner: string }) {
                 setPad(p.pitch)
                 audioEngine.audition(owner, p.pitch, 0.9)
               }}
-              onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+              onDragOver={(e) => hasFiles(e) && e.preventDefault()}
               onDrop={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
                 setPad(p.pitch)
-                if (e.dataTransfer.files[0]) void loadSample(owner, e.dataTransfer.files[0], p.pitch)
+                void droppedFiles(e).then(([file]) => file && loadSample(owner, file, p.pitch))
               }}
               className={`h-[33px] w-[62px] truncate rounded-md px-1 text-[10px] ${
                 pad === p.pitch ? 'bg-[var(--accent-soft)] text-[var(--text)] ring-1 ring-inset ring-[var(--accent)]' : 'bg-[var(--bg-raised-hover)] text-[var(--text-dim)] hover:text-[var(--text)]'
@@ -110,11 +111,11 @@ function SampleView({ device, owner }: { device: Device; owner: string }) {
     <button
       type="button"
       onClick={() => pickFile((f) => void loadSample(owner, f))}
-      onDragOver={(e) => e.dataTransfer.types.includes('Files') && e.preventDefault()}
+      onDragOver={(e) => hasFiles(e) && e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
         e.stopPropagation()
-        if (e.dataTransfer.files[0]) void loadSample(owner, e.dataTransfer.files[0])
+        void droppedFiles(e).then(([file]) => file && loadSample(owner, file))
       }}
       className="flex shrink-0 flex-col items-start gap-1"
       title="Click or drop a file to change the sample"
@@ -161,7 +162,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
           value={Math.round(paramValue(device, p.id))}
           title={p.label}
           className="w-full !bg-[var(--bg-panel)]"
-          options={p.options.map((label, value) => ({ value, label }))}
+          options={p.options.map((label, value) => ({ value, label, ...(p.id === 'inst' && { group: RECORDED[value].group }) }))}
           onChange={(v) => setParam(owner, device.id, p.id, v)}
         />
       </label>

@@ -1,17 +1,18 @@
 import {
-  barSeconds, exportMidi, exportMix, exportStems, importFiles, launchClip, launchScene, masteringSettings, newProject, open, openProjectData,
+  barSeconds, exportMidi, exportMix, exportStems, importFiles, loadSample, launchClip, launchScene, masteringSettings, newProject, open, openProjectData,
   play, save, seek, stop, stopAllClips, stopTrack, togglePlay,
 } from '../actions'
 import { audioEngine } from '../audio-engine/AudioEngine'
 import { EFFECT_DEFS, INSTRUMENT_DEFS, deviceDef, isInstrument, type ParamDef } from '../audio-engine/devices/params'
 import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../audio-engine/devices/presets'
-import { RECORDED } from '../audio-engine/devices/recorded'
+import { RECORDED, RECORDED_GROUPS } from '../audio-engine/devices/recorded'
 import { renderMix } from '../audio-engine/offlineRender'
 import { automationTargets } from '../lib/automationTargets'
 import { clipEnd, overlapsAny, uid } from '../lib/clipOps'
 import { EXAMPLE_SONGS, buildSong } from '../lib/exampleSongs'
 import { measure } from '../lib/loudness'
 import { dbToLin, linToDb } from '../lib/music'
+import { downloadSound, foundSound, searchSounds } from '../lib/onlineSounds'
 import { PAD_NAMES, pitchName, pitchOf, readPattern } from '../lib/pattern'
 import { STYLES as POLISH_STYLES, type Role } from '../lib/polish'
 import { makeMidiClip, makeTrack } from '../lib/project'
@@ -217,7 +218,7 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
       return { type: def.type, about: def.hint, params: params(def.params) }
     }
     return {
-      recorded_instruments: RECORDED.map((r) => r.name), synth_presets: SYNTH_PRESETS.map((p) => p.name), drum_kits: kits, drum_pads: Object.keys(PAD_NAMES),
+      recorded_instruments: Object.fromEntries(RECORDED_GROUPS.map((g) => [g, RECORDED.filter((r) => r.group === g).map((r) => r.name)])), synth_presets: SYNTH_PRESETS.map((p) => p.name), drum_kits: kits, drum_pads: Object.keys(PAD_NAMES),
       effects: Object.fromEntries(Object.values(EFFECT_DEFS).map((d) => [d.type, d.hint])),
       effect_presets: EFFECT_PRESETS.map((p) => `${p.name} (${p.type})`),
       scales: Object.keys(SCALES),
@@ -552,6 +553,28 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     guardUnsaved(a)
     if (!(await open(saved.id))) throw new Error("It couldn't be opened.")
     return `Opened ${saved.name}.`
+  },
+
+  async search_sounds(a) {
+    const { sounds, more } = await searchSounds(a.query, a.kind, a.page)
+    return { sounds: sounds.map((s) => ({ sound: s.id, name: s.name, by: s.by, seconds: round(s.seconds, 1) })), more, licence: 'CC0: free to use, no credit needed' }
+  },
+
+  async add_sound(a) {
+    const sound = foundSound(a.sound)
+    if (!sound) throw new Error('No such sound. Use an id from search_sounds.')
+    const file = await downloadSound(sound)
+    setUi({ toast: null })
+    if (a.pad) {
+      const track = findTrack(a.track ?? '')
+      if (track.instrument?.type !== 'drums') throw new Error(`"${track.name}" has no drum rack, so it has no pads.`)
+      const pad = PAD_NAMES[a.pad]
+      if (pad === undefined) throw new Error(`No pad called "${a.pad}". Pads: ${Object.keys(PAD_NAMES).join(', ')}.`)
+      await loadSample(track.id, file, pad)
+    } else await importFiles([file], { ...(a.track && { trackId: findTrack(a.track).id }), at: toSeconds(a.start_bar ?? 1) })
+    const { toast, selectedClipId } = ui()
+    if (toast?.error) throw new Error(toast.text)
+    return a.pad ? `"${sound.name}" is on the ${a.pad} pad.` : { clip: selectedClipId, track: project().tracks.find((t) => t.id === ui().selectedTrackId)?.name, seconds: round(sound.seconds, 1) }
   },
 
   async import_file(a) {

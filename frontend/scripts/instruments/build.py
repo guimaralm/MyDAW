@@ -1,46 +1,63 @@
-"""Builds public/instruments/*.bin, the recorded instruments. Needs ffmpeg and numpy.
+"""Builds public/instruments/*.bin, the recorded instruments. Needs ffmpeg, numpy and soundfile.
 
-    python3 build.py <folder with the unpacked npm packages> <output folder>
+    python3 build.py <folder with the unpacked npm packages> <output folder> [names to build, default all]
 
 Expected inside the folder, each from `npm pack`: @jean-is/sounds as `musescore`,
 @audio-samples/piano-velocity5 and -velocity12 as `piano5` and `piano12`, and
-@minicut/music-samples-2 as `vsco`. Credits and licences: public/instruments/LICENSES.txt.
+@minicut/music-samples-2 as `vsco`, and
+@librescore/sf3 as `librescore`. Credits and licences: public/instruments/LICENSES.txt.
 
 A .bin is a uint32 (little endian) with the length of a JSON header, the header, then the Ogg files
 end to end. Header: {samples: [[offset, bytes]], regions: [{s, k: [lo, hi], v: [lo, hi], root, g, ...}]}.
 """
-import json, re, struct, subprocess, sys
+import io, json, re, struct, subprocess, sys
 from pathlib import Path
 import numpy as np
+import soundfile
 from soundfont import load
 
 SRC, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 SR = 44100
 
-# file name: (sound font, General MIDI program)
+# file name: (bank, program), General MIDI and its variations
 FONT = {
-    'electric-piano': ('tine-electric-piano', 4), 'organ': ('rock-organ', 18), 'accordion': ('fm-electric-piano', 21),
-    'nylon-guitar': ('fm-electric-piano', 24), 'steel-guitar': ('steel-string-guitar', 25), 'clean-guitar': ('fm-electric-piano', 27),
-    'distorted-guitar': ('distortion-guitar', 30), 'upright-bass': ('acoustic-bass', 32), 'electric-bass': ('fingered-bass', 33),
-    'slap-bass': ('slap-bass', 36), 'violin': ('violin', 40), 'cello': ('cello', 42), 'harp': ('harp', 46),
-    'choir': ('fm-electric-piano', 52), 'trumpet': ('trumpet', 56), 'brass-section': ('brass-section', 61),
-    'tenor-sax': ('tenor-sax', 66), 'clarinet': ('clarinet', 71), 'flute': ('flute', 73), 'glockenspiel': ('glockenspiel', 9),
-    'vibraphone': ('vibraphone', 11), 'marimba': ('marimba', 12),
+    'electric-piano': (0, 4), 'organ': (0, 18), 'accordion': (0, 21), 'nylon-guitar': (0, 24), 'steel-guitar': (0, 25), 'clean-guitar': (0, 27),
+    'distorted-guitar': (0, 30), 'upright-bass': (0, 32), 'electric-bass': (0, 33), 'slap-bass': (0, 36), 'violin': (0, 40), 'cello': (0, 42),
+    'harp': (0, 46), 'choir': (0, 52), 'trumpet': (0, 56), 'brass-section': (0, 61), 'tenor-sax': (0, 66), 'clarinet': (0, 71), 'flute': (0, 73),
+    'glockenspiel': (0, 9), 'vibraphone': (0, 11), 'marimba': (0, 12), 'electric-grand': (0, 2), 'dx-piano': (0, 5), 'harpsichord': (0, 6),
+    'clavinet': (0, 7), 'celesta': (0, 8), 'drawbar-organ': (0, 16), 'percussive-organ': (0, 17), 'church-organ': (0, 19), 'reed-organ': (0, 20),
+    'bandoneon': (0, 23), 'harmonica': (0, 22), 'twelve-string-guitar': (8, 25), 'jazz-guitar': (0, 26), 'muted-guitar': (0, 28),
+    'funk-guitar': (8, 28), 'overdrive-guitar': (0, 29), 'guitar-harmonics': (0, 31), 'hawaiian-guitar': (8, 26), 'ukulele': (8, 24),
+    'mandolin': (16, 25), 'banjo': (0, 105), 'picked-bass': (0, 34), 'fretless-bass': (0, 35), 'pop-bass': (0, 37), 'synth-bass-1': (0, 38),
+    'synth-bass-2': (0, 39), 'viola': (0, 41), 'double-bass': (0, 43), 'tremolo-strings': (0, 44), 'pizzicato-strings': (0, 45),
+    'synth-strings': (0, 50), 'voice-oohs': (0, 53), 'synth-voice': (0, 54), 'solo-vox': (0, 85), 'space-voice': (0, 91), 'trombone': (0, 57),
+    'tuba': (0, 58), 'muted-trumpet': (0, 59), 'french-horns': (0, 60), 'synth-brass': (0, 62), 'soprano-sax': (0, 64), 'alto-sax': (0, 65),
+    'baritone-sax': (0, 67), 'oboe': (0, 68), 'english-horn': (0, 69), 'bassoon': (0, 70), 'piccolo': (0, 72), 'recorder': (0, 74),
+    'pan-flute': (0, 75), 'blown-bottle': (0, 76), 'whistle': (0, 78), 'ocarina': (0, 79), 'music-box': (0, 10), 'xylophone': (0, 13),
+    'tubular-bells': (0, 14), 'church-bell': (8, 14), 'steel-drums': (0, 114), 'kalimba': (0, 108), 'sitar': (0, 104), 'shamisen': (0, 106),
+    'koto': (0, 107), 'dulcimer': (0, 15), 'shakuhachi': (0, 77), 'bagpipe': (0, 109), 'shenai': (0, 111), 'timpani': (0, 47), 'taiko': (0, 116),
+    'concert-bass-drum': (8, 116), 'melodic-tom': (0, 117), 'agogo': (0, 113), 'woodblock': (0, 115), 'castanets': (8, 115),
+    'temple-blocks': (1, 115), 'square-lead': (0, 80), 'saw-lead': (0, 81), 'calliope-lead': (0, 82), 'chiffer-lead': (0, 83), 'charang': (0, 84),
+    'fifths-lead': (0, 86), 'bass-and-lead': (0, 87), 'fantasia': (0, 88), 'bowed-glass': (0, 92), 'metal-pad': (0, 93),
+    'halo-pad': (0, 94), 'sweep-pad': (0, 95), 'ice-rain': (0, 96), 'soundtrack': (0, 97), 'crystal': (0, 98), 'atmosphere': (0, 99),
+    'brightness': (0, 100), 'goblin': (0, 101), 'echo-drops': (0, 102), 'star-theme': (0, 103), 'orchestra-hit': (0, 55), 'tinker-bell': (0, 112),
+    'reverse-cymbal': (0, 119), 'fret-noise': (0, 120), 'breath-noise': (0, 121), 'sea-shore': (0, 122), 'bird-tweet': (0, 123),
+    'telephone': (0, 124), 'helicopter': (0, 125), 'applause': (0, 126), 'gun-shot': (0, 127),
 }
-# Semitones that single recordings are sharp by, measured from the result: (instrument, sample).
-SHARP = {('harp', 7): .48, ('harp', 11): .6, ('harp', 12): -.35, ('harp', 13): .54, ('clarinet', 6): .18, ('clarinet', 11): .32}
+# Drum kits, by program in bank 128.
+KITS = {'acoustic-kit': 0, 'room-kit': 8, 'power-kit': 16, 'jazz-kit': 32, 'brush-kit': 40, 'electronic-kit': 24, 'sampled-808-kit': 25, 'orchestra-kit': 48}
 SEMI = {'C': 0, 'D': 2, 'E': 4, 'F': 5, 'G': 7, 'A': 9, 'B': 11}
 
 
 def run(args, data=None):
     return subprocess.run(['ffmpeg', '-v', 'error', *args], input=data, stdout=subprocess.PIPE, check=True).stdout
 
-def decode(path=None, data=None, channels=1):
-    raw = run(['-i', str(path) if path else 'pipe:0', '-f', 'f32le', '-ac', str(channels), '-ar', str(SR), 'pipe:1'], data)
+def decode(path=None, data=None, channels=1, rate=SR):
+    raw = run(['-i', str(path) if path else 'pipe:0', '-f', 'f32le', '-ac', str(channels), '-ar', str(rate), 'pipe:1'], data)
     return np.frombuffer(raw, np.float32).reshape(-1, channels).copy()
 
-def encode(x, quality='4'):
-    return run(['-f', 'f32le', '-ac', str(x.shape[1]), '-ar', str(SR), '-i', 'pipe:0', '-c:a', 'libvorbis', '-q:a', quality, '-map_metadata', '-1', '-f', 'ogg', 'pipe:1'],
+def encode(x, quality='4', rate=SR):
+    return run(['-f', 'f32le', '-ac', str(x.shape[1]), '-ar', str(rate), '-i', 'pipe:0', '-c:a', 'libvorbis', '-q:a', quality, '-map_metadata', '-1', '-f', 'ogg', 'pipe:1'],
                x.astype(np.float32).tobytes())
 
 def write(name, samples, regions):
@@ -56,11 +73,34 @@ secs = lambda tc: 2 ** (max(tc, -12000) / 1200)
 hertz = lambda cents: 8.176 * 2 ** (cents / 1200)
 # Players built on this bank read attenuation at 0.4 of its nominal value, and it was tuned that way.
 gain = lambda r: 10 ** (-0.4 * r.get('atten', 0) / 200)
-font = lambda stem: load(str(next((SRC / 'musescore').glob(f'{stem}.*.sf3'))))
 
-def melodic(name, stem, program):
-    presets, heads, data = font(stem)
-    preset = next(p for p in presets if p['prog'] == program and p['bank'] == 0)
+def fonts():
+    """(bank, program) -> preset, sample headers, sample reader. The split fonts are smaller, the full one has the variations."""
+    found = {}
+    for path in [SRC / 'librescore/MuseScore_General_Lite.sf3.wasm', *sorted((SRC / 'musescore').glob('*.sf3'))]:
+        presets, heads, data = load(str(path))
+        for p in presets:
+            # These two weigh several times as much in the split set.
+            if (p['bank'], p['prog']) not in ((0, 44), (0, 45)) or (0, p['prog']) not in found:
+                found[p['bank'], p['prog']] = p, heads, data
+    return found
+
+def playable(ogg, rate, loop):
+    """Browsers drop the last samples of some short files, which cuts the loop short and the held note
+    out of tune, and refuse files of a few milliseconds. Such recordings get their loop repeated, or silence."""
+    x = soundfile.read(io.BytesIO(ogg), dtype='float32', always_2d=True)[0]
+    survives = len(decode(data=ogg, rate=rate))
+    if len(x) > rate * 0.25 and (not loop or survives >= round(loop[1] * rate)):
+        return ogg, loop
+    if not loop:
+        return encode(np.concatenate([x, np.zeros((rate // 4, x.shape[1]), np.float32)]), '6', rate), None
+    a, b = round(loop[0] * rate), round(loop[1] * rate)
+    times = max(1, int(np.ceil((rate * 0.5 - a) / (b - a))))
+    end = a + (b - a) * times
+    x = np.concatenate([x[:a], np.tile(x[a:b], (times + 1 + 4096 // (b - a), 1))])
+    return encode(x, '7', rate), [round(a / rate, 6), round(end / rate, 6)]
+
+def melodic(name, preset, heads, data):
     used, regions = [], []
     for r in preset['regs']:
         h = heads[r['sample']]
@@ -68,7 +108,7 @@ def melodic(name, stem, program):
             used.append(r['sample'])
         root = r.get('root', h['root'])
         out = {'s': used.index(r['sample']), 'k': r['key'], 'v': r['vel'], 'g': round(gain(r), 3),
-               'root': round((root if root >= 0 else h['root']) - r.get('coarse', 0) - (r.get('fine', 0) + h['corr']) / 100 + SHARP.get((name, used.index(r['sample'])), 0), 3)}
+               'root': round((root if root >= 0 else h['root']) - r.get('coarse', 0) - (r.get('fine', 0) + h['corr']) / 100, 3)}
         if r.get('mode', 0) in (1, 3):
             out['loop'] = [round((h['ls'] + r.get('lsOff', 0)) / h['rate'], 6), round((h['le'] + r.get('leOff', 0)) / h['rate'], 6)]
         if r.get('pan'):
@@ -79,7 +119,15 @@ def melodic(name, stem, program):
         out['env'] = [round(secs(r.get('att', -12000)), 4), round(secs(r.get('hold', -12000)), 4), round(secs(r.get('dec', -12000)), 3),
                       min(1000, max(0, r.get('sus', 0))) / 10, round(min(8, max(0.05, secs(r.get('rel', -12000)))), 3)]
         regions.append(out)
-    write(name, [data(heads[u]) for u in used], regions)
+    samples = []
+    for i, u in enumerate(used):
+        mine = [r for r in regions if r['s'] == i]
+        ogg, loop = playable(data(heads[u]), heads[u]['rate'], mine[0].get('loop'))
+        samples.append(ogg)
+        for r in mine:
+            if r.get('loop') and loop:
+                r['loop'] = loop
+    write(name, samples, regions)
 
 def trimmed(x, threshold):
     level = np.abs(x).max(axis=1)
@@ -155,16 +203,14 @@ def strings():
         samples.append(encode(x, '3'))
     write('string-section', samples, regions)
 
-def drums():
-    presets, heads, data = font('agogo')
-    kit = next(p for p in presets if p['bank'] == 128)
+def drums(name, kit, heads, data):
     loudest = {}
     for r in kit['regs']:
         for key in range(r['key'][0], r['key'][1] + 1):
             if r['vel'][1] == 127:
                 loudest[key] = r
     # MyDAW's own pads where they differ from General MIDI: percussion, shaker, cowbell.
-    source = {k: k for k in loudest if 35 <= k <= 81} | {43: 64, 47: 82, 50: 56, 41: 43}
+    source = {k: k for k in loudest if 35 <= k <= 81} | {pad: k for pad, k in {43: 64, 47: 82, 50: 56, 41: 43}.items() if k in loudest}
     level = {35: .92, 36: .92, 38: .95, 40: .92, 37: .75, 39: .8, 41: .8, 45: .8, 48: .8, 42: .34, 44: .26, 46: .36, 47: .3, 49: .42, 57: .42, 52: .42, 55: .42, 51: .34, 53: .36, 59: .34}
     used, samples, regions = [], [], []
     for key in sorted(source):
@@ -175,11 +221,18 @@ def drums():
         s = used.index(r['sample'])
         peak = float(np.abs(decode(data=samples[s])).max())
         regions.append({'s': s, 'k': [key, key], 'v': [0, 127], 'root': key, 'g': round(level.get(key, .5) / peak, 3), 'env': [0, 0, 0, 0, 1]})
-    write('acoustic-kit', samples, regions)
+    write(name, samples, regions)
 
 OUT.mkdir(parents=True, exist_ok=True)
-piano()
-strings()
-drums()
-for name, (stem, program) in FONT.items():
-    melodic(name, stem, program)
+wanted = lambda name: name in sys.argv[3:] or len(sys.argv) == 3
+if wanted('grand-piano'):
+    piano()
+if wanted('string-section'):
+    strings()
+bank = fonts()
+for name, program in KITS.items():
+    if wanted(name):
+        drums(name, *bank[128, program])
+for name, at in FONT.items():
+    if wanted(name):
+        melodic(name, *bank[at])

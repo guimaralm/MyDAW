@@ -3,7 +3,7 @@ import { dbToLin, midiToHz } from '../../lib/music'
 import { bufferCache } from '../bufferCache'
 import { PADS, drumBuffer, nearestPad } from './drumKits'
 import { padValue, paramValue } from './params'
-import { ACOUSTIC_KIT, ACOUSTIC_KIT_INDEX, RECORDED, recorded, regionsFor, type Region } from './recorded'
+import { RECORDED, recorded, recordedKit, regionsFor, type Region } from './recorded'
 
 export interface Voice {
   /** Let go of the key: the release phase starts at `when`. */
@@ -225,14 +225,16 @@ function createDrums(ctx: BaseAudioContext, initial: Device): InstrumentNode {
   const output = ctx.createGain()
   const choke = new Map<number, Voice>()
   const loadKit = () => {
-    if (paramValue(device, 'kit') === ACOUSTIC_KIT_INDEX) recorded.request(ACOUSTIC_KIT)
+    const file = recordedKit(Math.round(paramValue(device, 'kit')))
+    if (file) recorded.request(file)
   }
   loadKit()
   /** The sound of a pad in the chosen kit, and how loud to play it. */
   const sound = (pitch: number): { buffer: AudioBuffer; gain: number } | null => {
     const kit = Math.round(paramValue(device, 'kit'))
-    if (kit === ACOUSTIC_KIT_INDEX) {
-      const bank = recorded.get(ACOUSTIC_KIT)
+    const file = recordedKit(kit)
+    if (file) {
+      const bank = recorded.get(file)
       const keyed = (key: number) => bank?.regions.find((r) => r.k[0] === key)
       const region = keyed(pitch) ?? keyed(nearestPad(pitch))
       return bank && region ? { buffer: bank.buffers[region.s], gain: region.g } : null
@@ -450,7 +452,8 @@ function createRecorded(ctx: BaseAudioContext, initial: Device): InstrumentNode 
 export async function loadRecordings(devices: (Device | undefined)[]): Promise<void> {
   const files = devices.flatMap((d) => {
     if (d?.type === 'recorded') return [(RECORDED[Math.round(paramValue(d, 'inst'))] ?? RECORDED[0]).file]
-    return d?.type === 'drums' && paramValue(d, 'kit') === ACOUSTIC_KIT_INDEX ? [ACOUSTIC_KIT] : []
+    const kit = d?.type === 'drums' ? recordedKit(Math.round(paramValue(d, 'kit'))) : undefined
+    return kit ? [kit] : []
   })
   await Promise.all([...new Set(files)].map((f) => recorded.load(f)))
 }

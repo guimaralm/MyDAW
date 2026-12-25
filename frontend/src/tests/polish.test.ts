@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { gmToPad, padToGm, PADS } from '../audio-engine/devices/drumKits'
-import { RECORDED, ACOUSTIC_KIT, parseBank, regionsFor } from '../audio-engine/devices/recorded'
+import { RECORDED, RECORDED_GROUPS, RECORDED_KITS, parseBank, regionsFor } from '../audio-engine/devices/recorded'
 import { makeDevice } from '../audio-engine/devices/presets'
 import { uid } from '../lib/clipOps'
 import { instrumentFor } from '../lib/midiInstruments'
@@ -88,14 +88,14 @@ it('finds the busiest bars', () => {
 })
 
 it('ships a recording for every instrument, covering the whole keyboard', () => {
-  const files = [...RECORDED.map((r) => r.file), ACOUSTIC_KIT]
+  const files = [...RECORDED.map((r) => r.file), ...RECORDED_KITS.map((k) => k.file)]
   expect(readdirSync('public/instruments').filter((f) => f.endsWith('.bin')).sort()).toEqual(files.map((f) => `${f}.bin`).sort())
   for (const file of files) {
     const b = readFileSync(`public/instruments/${file}.bin`)
     const { regions, samples } = parseBank(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer)
     for (const s of samples) expect(new TextDecoder().decode(s.slice(0, 4))).toBe('OggS')
     const bank = { regions, buffers: [] }
-    const keys = file === ACOUSTIC_KIT ? PADS.map((p) => p.pitch) : Array.from({ length: 73 }, (_, i) => 28 + i)
+    const keys = RECORDED_KITS.some((k) => k.file === file) ? PADS.map((p) => p.pitch) : Array.from({ length: 73 }, (_, i) => 28 + i)
     for (const k of keys) for (const v of [0.05, 0.5, 0.62, 1]) expect(regionsFor(bank, k, v).length, `${file} ${k} ${v}`).toBeGreaterThan(0)
   }
 })
@@ -106,7 +106,13 @@ it('reads General MIDI programs and drum keys', () => {
     const { device } = instrumentFor({ ...part, program })
     return device.type === 'recorded' ? RECORDED[device.params.inst].name : device.type
   }
-  expect([0, 24, 33, 48, 56, 73, 81].map(sound)).toEqual(['Grand Piano', 'Nylon Guitar', 'Electric Bass', 'String Section', 'Trumpet', 'Flute', 'synth'])
-  for (let program = 0; program < 128; program++) expect(sound(program)).toBeTruthy()
+  expect([0, 6, 24, 33, 49, 56, 68, 73, 81, 105, 110].map(sound)).toEqual(['Grand Piano', 'Harpsichord', 'Nylon Guitar', 'Electric Bass', 'String Section', 'Trumpet', 'Oboe', 'Flute', 'synth', 'Banjo', 'Violin'])
+  const pianos = Array.from({ length: 128 }, (_, i) => i).filter((i) => sound(i) === 'Grand Piano')
+  expect(pianos).toEqual([0, 1, 3])
+  const kit = (program: number) => RECORDED_KITS[instrumentFor({ ...part, isDrums: true, program }).device.params.kit - 4].name
+  expect([0, 1, 8, 25, 27, 33, 40, 48, 60].map(kit)).toEqual(['Acoustic', 'Acoustic', 'Room', 'Sampled 808', 'Electronic', 'Jazz', 'Brushes', 'Orchestra', 'Acoustic'])
+  // The browser looks sounds up by name, and shows them by family.
+  expect(new Set(RECORDED.map((r) => r.name)).size).toBe(RECORDED.length)
+  expect(RECORDED.every((r) => RECORDED_GROUPS.includes(r.group))).toBe(true)
   for (const { pitch } of PADS) expect(gmToPad(padToGm(pitch))).toBe(pitch)
 })
