@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { settleSaves } from '../actions'
 import { toast } from '../stores/uiStore'
 import { changesProject, runCommand } from './commands'
 
@@ -16,6 +17,8 @@ export function runRemote(name: string, args: Record<string, unknown>, stillWant
         const lastAction = name.replace(/_/g, ' ')
         useLastAction.setState({ lastAction })
         toast(`Assistant: ${lastAction}`)
+        // Once we say it's done, a reload must not lose it.
+        await settleSaves()
       }
       return { result }
     } catch (e) {

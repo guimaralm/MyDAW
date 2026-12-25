@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { Device } from '../../types/project'
 
 /**
  * Instruments recorded from real players, downloaded the first time they are used. The files in
@@ -216,7 +217,11 @@ async function download(file: string): Promise<Bank> {
   }
 }
 
+/** Why a download failed, until it is tried again. */
+const failed = new Map<string, string>()
+
 export const recorded = {
+  status: (file: string): string => (ready.has(file) ? 'ready' : failed.has(file) ? `error: ${failed.get(file)}` : inFlight.has(file) ? 'loading' : 'not loaded yet'),
   get: (file: string): Bank | undefined => ready.get(file),
   /** Resolves when it can be played. Rejects if it couldn't be fetched; asking again retries. */
   load(file: string): Promise<void> {
@@ -224,11 +229,14 @@ export const recorded = {
     const running = inFlight.get(file)
     if (running) return running
     useRecordedStore.setState((s) => ({ loading: [...s.loading, displayName(file)] }))
+    failed.delete(file)
     const job = download(file)
       .then((bank) => void ready.set(file, bank))
       .catch((e) => {
         console.error(`Loading ${file} failed`, e)
-        throw e instanceof Error && e.message.startsWith('This browser') ? e : new Error(`Couldn't load ${displayName(file)}. Check your connection and try again.`)
+        const error = e instanceof Error && e.message.startsWith('This browser') ? e : new Error(`Couldn't load ${displayName(file)}. Check your connection and try again.`)
+        failed.set(file, error.message)
+        throw error
       })
       .finally(() => {
         inFlight.delete(file)
@@ -256,4 +264,10 @@ export const regionsFor = (bank: Bank, pitch: number, velocity: number): Region[
   // Beyond what was recorded, stretch the closest recording instead of falling silent.
   const edges = bank.regions.filter((r) => v >= r.v[0] && v <= r.v[1]).flatMap((r) => r.k)
   return edges.length ? at(edges.reduce((best, k) => (Math.abs(k - pitch) < Math.abs(best - pitch) ? k : best))) : []
+}
+
+/** The recording a device plays from, if it is one of these. */
+export function recordedFile(d: Device): string | undefined {
+  if (d.type === 'recorded') return (RECORDED[Math.round(d.params.inst ?? 0)] as (typeof RECORDED)[number] | undefined)?.file
+  return d.type === 'drums' ? recordedKit(Math.round(d.params.kit ?? 0)) : undefined
 }

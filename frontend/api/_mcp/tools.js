@@ -27,7 +27,13 @@ const content = {
   velocity: z.number().min(0.05).max(1).optional().describe('Overall velocity for pattern; default 0.8'),
   content_bars: z.number().positive().optional().describe('Length of the content before it loops; worked out from the notes if left out'),
 }
-const discard = z.boolean().optional().describe('Replace the open project even if it has music. Only after the user agrees.')
+const listening = {
+  start_bar: bar.optional(), bars: bars.optional().describe('Default 4, or 8 for the master. Up to 90 seconds'),
+  format: z.enum(['mp3', 'wav']).optional().describe('Default mp3; wav only fits for a few seconds'),
+  picture: z.boolean().optional().describe('Include a spectrogram image. Default true'),
+  as: z.enum(['audio', 'link']).optional().describe('audio (default): the sound itself, plus a link. link: only a link to the file, for clients that cannot take audio in an answer'),
+}
+const discard = z.boolean().optional().describe('Replace a song that was never saved. Only after the user agrees. Named projects save themselves.')
 
 const READ = { readOnlyHint: true, openWorldHint: false }
 const EDIT = { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
@@ -38,10 +44,28 @@ export const TOOLS = {
   get_project: { title: 'Look at the project', annotations: READ, input: {}, description: 'The whole project: tempo, scale, tracks with their sounds, effects, levels and clips, Session scenes, automation and mastering. Start here, and again whenever the user may have changed something.' },
   get_notes: { title: 'Read a clip', annotations: READ, input: { clip }, description: 'The notes inside a MIDI clip.' },
   list_sounds: { title: 'List sounds', annotations: READ, input: { device: z.string().optional().describe('An instrument or effect type, to get its parameters and ranges') }, description: 'What there is to work with: recorded instruments, synth presets, drum kits and pads, effects, scales and example songs. With device, that device\'s parameters.' },
+  render_preview: {
+    title: 'Listen to tracks', annotations: READ,
+    input: {
+      track: track.optional(), tracks: z.array(z.string()).max(30).optional().describe('Several tracks heard together, e.g. kick and bass'), ...listening,
+      effects: z.enum(['on', 'off', 'both']).optional().describe('off: the bare sound. both: one after the other, to compare'),
+    },
+    description: 'Hear a track, or a group of tracks, on its own: returns the audio itself, a spectrogram and measurements. Use it after every sound design step. Before mastering, with fader and pan.',
+  },
+  render_master: {
+    title: 'Listen to the song', annotations: READ,
+    input: { ...listening, compare_unmastered: z.boolean().optional().describe('Also return it without the mastering chain') },
+    description: 'Hear the finished mix of some bars, 8 by default: returns the audio itself, a spectrogram and measurements.',
+  },
+  render_stems: {
+    title: 'Listen to each track', annotations: READ,
+    input: { tracks: z.array(z.string()).max(30).optional().describe('Default: every track that plays there'), ...listening },
+    description: 'One audio file and one set of measurements per track for the same bars. Pictures only with picture: true.',
+  },
   analyze_mix: {
     title: 'Measure the mix', annotations: READ,
     input: { start_bar: bar.optional(), bars: bars.optional(), per_track: z.boolean().optional().describe('Default true. False is quicker.') },
-    description: 'Your ears: renders the arrangement and measures loudness (LUFS), peak, punch (crest) and low/mid/high balance, for the master and each track. Use it after writing or mixing instead of guessing levels. Give it a range of 4 to 8 bars from the fullest section; long ranges are slow.',
+    description: 'Numbers without the audio: loudness (integrated and short-term LUFS), true peak, range, punch (crest), spectrum in ten bands, stereo correlation, attacks and main pitch, for the master and each track; plus where tracks mask each other and whether kick and bass cancel. Give it 4 to 8 bars from the fullest section; long ranges are slow.',
   },
   set_song: {
     title: 'Set tempo and key', annotations: EDIT,
@@ -121,8 +145,13 @@ export const TOOLS = {
   history: { title: 'Undo or redo', annotations: EDIT, input: { action: z.enum(['undo', 'redo']), steps: z.number().int().min(1).max(50).optional() }, description: 'Undo or redo. Each tool call is one step, but the user\'s own edits are steps too, so look at the project afterwards.' },
   project_file: {
     title: 'Open and save projects', annotations: REMOVE,
-    input: { action: z.enum(['list', 'save', 'new', 'open', 'open_example']), name: z.string().max(80).optional(), discard_current: discard },
-    description: 'List, save or open projects kept in the browser, open an example song, or start a new project. Opening and new replace what is open.',
+    input: { action: z.enum(['list', 'save', 'new', 'open', 'open_example', 'keep_version', 'list_versions', 'open_version']), name: z.string().max(80).optional().describe('Project, example, or version id'), discard_current: discard },
+    description: 'List, save or open projects kept in the browser, open an example song, or start a new project. Once saved under a name, a project keeps saving itself. keep_version sets the present state aside before a big change; list_versions and open_version bring earlier states back, including unsaved songs that were replaced.',
+  },
+  batch: {
+    title: 'Do several things at once', annotations: EDIT,
+    input: { steps: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.any()).optional() })).min(1).max(200), brief: z.boolean().optional().describe('Default true: answers with ids only') },
+    description: 'Run many edits as one: quicker, one undo step, and all or nothing. If a step fails, the project is left as it was. Steps are other tools with their arguments: set_song, add_track, update_track, delete_track, write_clip, update_clip, delete_clip, edit_range, add_effect, set_device, remove_effect, automate, set_mastering. Later steps can use tracks by the name an earlier step gave them. Good for laying down a whole arrangement.',
   },
   search_sounds: {
     title: 'Search free sounds', annotations: { ...READ, openWorldHint: true },

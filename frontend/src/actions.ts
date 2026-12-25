@@ -12,7 +12,10 @@ import { guessLoopBpm } from './lib/music'
 import { emptyProject, makeAudioClip, makeMidiClip, makeTrack } from './lib/project'
 import { detectTempo } from './services/analysis'
 import { audioBufferToMp3Blob, audioBufferToWavBlob, downloadBlob } from './services/exportEncoders'
-import { AUTOSAVE_ID, loadProject, saveProject } from './services/persistence'
+import {
+  dropWorkingCopy, findWorkingCopy, keepVersion, listVersions, loadProject, newVersionId, pruneVersions, savedAtOf, saveProject, workingId, type ProjectRecord,
+} from './services/persistence'
+import { claimTab, otherTabs, tabId } from './services/tab'
 import { getStemUrl, pollJobUntilDone, submitSeparationJob } from './services/stemSeparationApi'
 import { useMasteringStore } from './stores/masteringStore'
 import { findClip, loadProjectData, projectData, useProjectStore } from './stores/projectStore'
@@ -53,8 +56,12 @@ export function connectEngine(): () => void {
   audioEngine.onEnded(() => setUi({ isPlaying: false }))
   audioEngine.onSessionChange((session) => setUi({ session, isPlaying: audioEngine.isPlaying() }))
 
-  let autosave = 0
+  const leaving = () => {
+    if (changed && document.visibilityState === 'hidden') void autosaveNow()
+  }
+  document.addEventListener('visibilitychange', leaving)
   const stop = [
+    () => document.removeEventListener('visibilitychange', leaving),
     useProjectStore.subscribe((s, prev) => {
       if (projectKeys.every((k) => s[k] === prev[k])) return
       audioEngine.setProject(projectData(s))
@@ -64,10 +71,12 @@ export function connectEngine(): () => void {
         if (loop.end > loop.start) setUi({ loop: { ...loop, start: loop.start * k, end: loop.end * k } })
       }
       applyUi()
-      window.clearTimeout(autosave)
-      autosave = window.setTimeout(() => void autosaveNow(), 1500)
+      saveSoon()
     }),
-    useMasteringStore.subscribe(() => audioEngine.setMastering(masteringSettings())),
+    useMasteringStore.subscribe(() => {
+      audioEngine.setMastering(masteringSettings())
+      saveSoon()
+    }),
     useUiStore.subscribe(applyUi),
     recorded.onFailure((message) => toast(message, true)),
     () => {
@@ -79,6 +88,13 @@ export function connectEngine(): () => void {
   return () => stop.forEach((f) => f())
 }
 const projectKeys = Object.keys(projectData(useProjectStore.getState())) as (keyof ProjectData)[]
+
+let autosave = 0
+function saveSoon(): void {
+  changed = true
+  window.clearTimeout(autosave)
+  autosave = window.setTimeout(() => void autosaveNow(), 250)
+}
 
 // --- Transport -----------------------------------------------------------------------------
 
@@ -707,12 +723,50 @@ function resetView(): void {
   })
 }
 
-export function openProjectData(data: ProjectData, identity: { id: string; name: string } | null = null): void {
+/** What the open song builds on: when its project was last written, by us or by someone else. */
+let basedOn: number | null = null
+/** Whether this tab has already put aside the version it found, before saving over it. */
+let versionKept = false
+let changed = false
+/** The song as its project has it. Merely opening one doesn't rewrite it. */
+let stored: unknown[] = []
+const contents = () => {
+  const s = project()
+  return [...projectKeys.map((k) => s[k]), ...Object.values(masteringSettings())]
+}
+const isStored = () => contents().every((v, i) => v === stored[i])
+let saving: Promise<unknown> = Promise.resolve()
+/** Saves happen one after another, each with the song as it was when asked. */
+function inTurn<T>(job: () => Promise<T>): Promise<T> {
+  const run = saving.then(job)
+  saving = run.catch(() => {})
+  return run
+}
+const hasMusic = (d: ProjectData) => d.clips.length + d.sessionClips.length > 0
+
+export function openProjectData(data: ProjectData, identity: { id: string; name: string } | null = null, songId: string = identity?.id ?? uid()): void {
+  void putAway().catch((e) => toast(`Couldn't keep the last song: ${errorText(e)}`, true))
   resetView()
   loadProjectData(data)
   // Mastering belongs to a song: the next one shouldn't inherit it.
   useMasteringStore.setState(useMasteringStore.getInitialState())
-  setUi({ project: identity, savedAt: null })
+  setUi({ project: identity, songId, savedAt: null })
+  basedOn = null
+  versionKept = false
+  stored = contents()
+}
+
+/** Another song is about to take this one's place: keep it where it can be found again. */
+function putAway(): Promise<unknown> {
+  const data = projectData(project())
+  if (ui().project) return isStored() ? Promise.resolve() : saveNow()
+  if (!hasMusic(data)) return Promise.resolve()
+  const mastering = masteringSettings()
+  const { songId } = ui()
+  return inTurn(async () => {
+    await saveProject(newVersionId(), '', data, mastering, bufferCache.get, { id: songId, name: null, savedAt: null })
+    await pruneVersions()
+  })
 }
 
 export function newProject(): void {
@@ -722,33 +776,115 @@ export function newProject(): void {
   openProjectData({ ...data, tracks: [drums, synth, makeTrack('audio', 'Audio 1'), ...data.tracks] })
 }
 
+/** Save under a name. From then on the project keeps itself up to date. */
 export async function save(name?: string): Promise<void> {
-  const current = ui().project
-  const identity = name ? { id: uid(), name } : current
-  if (!identity) return
-  await saveProject(identity.id, identity.name, projectData(project()), masteringSettings(), bufferCache.get)
-  setUi({ project: identity, savedAt: Date.now() })
+  const { project: current, songId } = ui()
+  if (name) {
+    if (current) await saveNow()
+    // The first name keeps the song's id; "save as" starts another project.
+    const identity = { id: current ? uid() : songId, name }
+    setUi({ project: identity, songId: identity.id })
+    basedOn = null
+    versionKept = true
+  }
+  if (ui().project) await saveNow()
+}
+
+/** Store the working copy, and the project it belongs to if it has a name. */
+export function saveNow(): Promise<void> {
+  window.clearTimeout(autosave)
+  const write = basedOn === null || !isStored()
+  changed = false
+  stored = contents()
+  const data = projectData(project())
+  const mastering = masteringSettings()
+  const { songId } = ui()
+  let identity = ui().project
+  const stillOpen = () => ui().songId === songId
+  return inTurn(async () => {
+    const based = stillOpen() ? basedOn : null
+    let savedAt = based
+    if (identity && write) {
+      const stored = await savedAtOf(identity.id)
+      if (based !== null && stored === null) {
+        // Deleted from the list meanwhile. What is open goes on, unsaved.
+        identity = null
+        if (stillOpen()) setUi({ project: null })
+      } else if (based !== null && stored !== based) {
+        identity = { id: uid(), name: `${identity.name} (copy)` }
+        if (stillOpen()) setUi({ project: identity, songId: identity.id })
+        toast(`This project was changed in another tab, so this one continues as "${identity.name}".`, true)
+      } else if (stored !== null && !versionKept && stillOpen()) {
+        await keepVersion(identity.id)
+        versionKept = true
+      }
+      if (identity) savedAt = await saveProject(identity.id, identity.name, data, mastering, bufferCache.get)
+    }
+    const mine = !identity || ui().songId === identity.id
+    if (mine) {
+      basedOn = identity ? savedAt : null
+      if (identity) setUi({ savedAt })
+      if (data.tracks.some((t) => t.kind !== 'return')) {
+        await saveProject(workingId(tabId()), identity?.name ?? '', data, mastering, bufferCache.get, { id: identity?.id ?? songId, name: identity?.name ?? null, savedAt: basedOn })
+      }
+    }
+  })
 }
 
 async function autosaveNow(): Promise<void> {
   try {
-    if (project().tracks.some((t) => t.kind !== 'return')) {
-      await saveProject(AUTOSAVE_ID, ui().project?.name ?? '', projectData(project()), masteringSettings(), bufferCache.get)
-    }
+    await saveNow()
   } catch (e) {
+    changed = true
+    stored = []
     toast(`Autosave failed: ${errorText(e)}`, true)
   }
 }
+/** Don't return until the latest change is safe. */
+export const settleSaves = async (): Promise<void> => {
+  if (changed) await autosaveNow()
+  await saving
+}
 
 export async function open(id: string): Promise<boolean> {
+  await settleSaves()
   const result = await loadProject(id)
   if (!result) return false
+  const { record } = result
   for (const [bufferId, buffer] of result.buffers) bufferCache.set(bufferId, buffer)
-  openProjectData(result.data, id === AUTOSAVE_ID ? null : { id, name: result.record.name })
-  useMasteringStore.setState({ ...result.record.mastering, masterGainDb: result.record.mastering.masterGainDb ?? 0 })
+  const isProject = !record.of
+  const isWorkingCopy = record.of !== undefined && id.startsWith('autosave')
+  const identity = isProject ? { id, name: record.name } : isWorkingCopy && record.of!.name ? { id: record.of!.id, name: record.of!.name } : null
+  // An earlier version opens as a song of its own, so it never writes over the project it came from.
+  openProjectData(result.data, id === 'autosave' ? null : identity, identity?.id ?? (isWorkingCopy ? record.of!.id : uid()))
+  basedOn = isProject ? record.savedAt : isWorkingCopy ? record.of!.savedAt : null
+  useMasteringStore.setState({ ...record.mastering, masterGainDb: record.mastering.masterGainDb ?? 0 })
+  stored = contents()
+  if (result.missing.length) toast(`${result.missing.length} of this project's recordings are missing from this browser. Those parts stay silent.`, true)
   return true
 }
-export const restoreAutosave = (): Promise<boolean> => open(AUTOSAVE_ID)
+
+/** Pick up where this browser left off. */
+export async function restoreLast(): Promise<void> {
+  await claimTab()
+  const found = await findWorkingCopy(await otherTabs(), tabId())
+  if (found === 'elsewhere') return toast('Your last song is open in another tab.')
+  if (!found || !(await open(found))) return
+  await saveNow()
+  if (found !== workingId(tabId())) await dropWorkingCopy(found)
+}
+
+export const versions = async (): Promise<ProjectRecord[]> => listVersions(await otherTabs(), tabId())
+/** Keep the song as it is now, to come back to. */
+export async function keepThisVersion(): Promise<void> {
+  const { songId, project: named } = ui()
+  const data = projectData(project())
+  const mastering = masteringSettings()
+  await inTurn(async () => {
+    await saveProject(newVersionId(), named?.name ?? '', data, mastering, bufferCache.get, { id: songId, name: named?.name ?? null, savedAt: null })
+    await pruneVersions()
+  })
+}
 
 // --- Exporting -----------------------------------------------------------------------------
 

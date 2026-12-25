@@ -48,6 +48,8 @@ interface UiState {
   /** A one-line message; errors stay until dismissed. */
   toast: { text: string; error?: boolean } | null
   project: { id: string; name: string } | null
+  /** Names the open song for assistants, saved or not. Becomes the project's id when it is saved. */
+  songId: string
   savedAt: number | null
 }
 
@@ -76,6 +78,7 @@ export const useUiStore = create<UiState>(() => ({
   menu: null,
   toast: null,
   project: null,
+  songId: crypto.randomUUID(),
   savedAt: null,
 }))
 

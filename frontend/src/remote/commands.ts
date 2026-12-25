@@ -1,16 +1,15 @@
 import {
   barSeconds, exportMidi, exportMix, exportStems, importFiles, loadSample, launchClip, launchScene, masteringSettings, newProject, open, openProjectData,
-  play, save, seek, stop, stopAllClips, stopTrack, togglePlay,
+  keepThisVersion, play, save, seek, stop, stopAllClips, stopTrack, togglePlay, versions,
 } from '../actions'
 import { audioEngine } from '../audio-engine/AudioEngine'
+import { bufferCache } from '../audio-engine/bufferCache'
 import { EFFECT_DEFS, INSTRUMENT_DEFS, deviceDef, isInstrument, type ParamDef } from '../audio-engine/devices/params'
 import { EFFECT_PRESETS, SYNTH_PRESETS, makeDevice } from '../audio-engine/devices/presets'
-import { RECORDED, RECORDED_GROUPS } from '../audio-engine/devices/recorded'
-import { renderMix } from '../audio-engine/offlineRender'
+import { RECORDED, RECORDED_GROUPS, recorded, recordedFile } from '../audio-engine/devices/recorded'
 import { automationTargets } from '../lib/automationTargets'
 import { clipEnd, overlapsAny, uid } from '../lib/clipOps'
 import { EXAMPLE_SONGS, buildSong } from '../lib/exampleSongs'
-import { measure } from '../lib/loudness'
 import { dbToLin, linToDb } from '../lib/music'
 import { downloadSound, foundSound, searchSounds } from '../lib/onlineSounds'
 import { PAD_NAMES, pitchName, pitchOf, readPattern } from '../lib/pattern'
@@ -20,9 +19,11 @@ import { SCALES } from '../lib/scales'
 import { STYLES, buildStyle } from '../lib/starters'
 import { polish } from '../polishActions'
 import { listProjects } from '../services/persistence'
+import { AUDIO_COMMANDS } from './audioCommands'
+import { findClip, findTrack, inSession, pick, project, round, short, songEnd, toBar, toSeconds, ui, type Args } from './lookup'
 import { useMasteringStore } from '../stores/masteringStore'
 import { asOneUndo, projectData, redo, undo, useProjectStore } from '../stores/projectStore'
-import { setUi, useUiStore } from '../stores/uiStore'
+import { setUi } from '../stores/uiStore'
 import type { Clip, Device, Note, SessionClip, Track } from '../types/project'
 
 /**
@@ -30,35 +31,9 @@ import type { Clip, Device, Note, SessionClip, Track } from '../types/project'
  * schemas in mcp/tools.js; what's checked here is whether they make sense for this project.
  * Bars count from 1, as on screen. Every command is one undo step.
  */
-type Args = Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
-
-const project = useProjectStore.getState
-const ui = useUiStore.getState
-const short = (id: string) => id.slice(0, 8)
-const round = (v: number, digits = 2) => Number(v.toFixed(digits))
 const kits = INSTRUMENT_DEFS.drums.params.find((p) => p.id === 'kit')!.options!
 
-const toSeconds = (bar: number) => (bar - 1) * barSeconds()
-const toBar = (seconds: number) => round(seconds / barSeconds() + 1, 3)
-
 // --- Finding things ------------------------------------------------------------------------
-
-function pick<T extends { id: string; name?: string }>(what: string, items: T[], ref: string): T {
-  const byId = items.filter((i) => i.id === ref || (ref.length >= 8 && i.id.startsWith(ref)))
-  if (byId.length === 1) return byId[0]
-  const named = items.filter((i) => i.name?.toLowerCase() === ref.toLowerCase())
-  if (named.length === 1) return named[0]
-  if (named.length > 1) throw new Error(`${named.length} ${what}s are called "${ref}". Use an id: ${named.map((i) => short(i.id)).join(', ')}.`)
-  throw new Error(`No ${what} "${ref}". There ${items.length ? `is: ${items.map((i) => `${i.name ?? ''} (${short(i.id)})`).join(', ')}` : 'are none'}.`)
-}
-const findTrack = (ref: string): Track => pick('track', project().tracks, ref)
-function findClip(ref: string): Clip | SessionClip {
-  const s = project()
-  const found = [...s.clips, ...s.sessionClips].filter((c) => c.id === ref || (ref.length >= 8 && c.id.startsWith(ref)))
-  if (found.length !== 1) throw new Error(`No clip "${ref}". Clips are named by id; get_project lists them.`)
-  return found[0]
-}
-const inSession = (c: Clip | SessionClip): c is SessionClip => 'sceneId' in c
 
 /** A track's or the master's devices, instrument first. */
 function chain(ref: string): { owner: string; devices: Device[] } {
@@ -137,7 +112,18 @@ function describeDevice(d: Device) {
     params: Object.fromEntries(def.params.flatMap((p) => (p.id in d.params ? [[p.id, p.options ? p.options[d.params[p.id]] : round(d.params[p.id], 3)]] : []))),
     ...(d.sidechainTrackId && { sidechain: project().tracks.find((t) => t.id === d.sidechainTrackId)?.name }),
     ...(d.sampleName && { sample: d.sampleName }),
+    ...(d.pads && Object.keys(d.pads).length && { pad_samples: Object.fromEntries(Object.entries(d.pads).map(([pitch, s]) => [Object.keys(PAD_NAMES).find((k) => PAD_NAMES[k] === Number(pitch)) ?? pitch, s.name])) }),
+    ...soundStatus(d),
   }
+}
+/** Whether an instrument's recordings are there: "loading", or what went wrong. Nothing when all is well. */
+function soundStatus(d: Device): { sound?: string } {
+  const file = recordedFile(d)
+  const state = file ? recorded.status(file) : 'ready'
+  if (state !== 'ready') return { sound: state }
+  const missing = [...(d.bufferId ? [d.bufferId] : []), ...Object.values(d.pads ?? {}).map((p) => p.bufferId)].some((id) => !bufferCache.get(id))
+  if (missing) return { sound: 'error: its sample is missing from this browser' }
+  return d.type === 'sampler' && !d.bufferId ? { sound: 'empty: load a sample' } : {}
 }
 function describeClip(c: Clip | SessionClip) {
   return {
@@ -159,14 +145,12 @@ function describeTrack(t: Track) {
     ...(t.kind !== 'return' && { clips: s.clips.filter((c) => c.trackId === t.id).sort((x, y) => x.timelineStart - y.timelineStart).map(describeClip) }),
   }
 }
-const songEnd = () => project().clips.reduce((max, c) => Math.max(max, clipEnd(c)), 0)
-
 function hasMusic(): boolean {
   const s = project()
   return s.clips.length + s.sessionClips.length > 0
 }
 function guardUnsaved(a: Args): void {
-  if (hasMusic() && !a.discard_current) throw new Error('A project with music in it is open and this would replace it. Ask the user, save it if they want it, then repeat with discard_current: true.')
+  if (hasMusic() && !ui().project && !a.discard_current) throw new Error('A song that was never saved is open and this would replace it. Save it under a name first (project_file save), or repeat with discard_current: true: it is then kept only under list_versions.')
 }
 
 /** The browser only lets sound start once the person has clicked in the page. */
@@ -178,11 +162,13 @@ async function checkSounding(): Promise<string> {
 // --- Commands ------------------------------------------------------------------------------
 
 export const COMMANDS: Record<string, (a: Args) => unknown> = {
+  ...AUDIO_COMMANDS,
+
   get_project() {
     const s = project()
     const tracks = new Map(s.tracks.map((t) => [t.id, t.name]))
     return {
-      name: ui().project?.name ?? '(not saved)', bpm: s.bpm, beats_per_bar: s.beatsPerBar, swing: s.swing,
+      project: ui().songId, name: ui().project?.name ?? '(not saved)', saves_itself: !!ui().project, bpm: s.bpm, beats_per_bar: s.beatsPerBar, swing: s.swing,
       scale: `${pitchName(s.scale.root + 60).slice(0, -1)} ${s.scale.name}`,
       length_bars: round(songEnd() / barSeconds(), 2), playing: audioEngine.isPlaying(), position_bar: toBar(audioEngine.getCurrentTime()),
       tracks: s.tracks.map(describeTrack),
@@ -475,28 +461,6 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     return 'Done.'
   },
 
-  async analyze_mix(a) {
-    const data = projectData(project())
-    if (!data.clips.length) throw new Error('The arrangement is empty, so there is nothing to measure. Session clips are not included.')
-    const from = a.start_bar ? toSeconds(a.start_bar) : 0
-    const to = Math.min(songEnd(), a.bars ? from + a.bars * barSeconds() : songEnd())
-    if (to <= from) throw new Error('There is nothing there; the song is shorter than that.')
-    const read = async (options: { soloTrackId?: string; dry?: boolean }) => {
-      const buffer = await renderMix(data, masteringSettings(), { from, to, cutTail: true, ...options })
-      const m = measure([buffer.getChannelData(0), buffer.getChannelData(1)], buffer.sampleRate)
-      return { lufs: round(m.lufs, 1), peak_db: round(m.peakDb, 1), crest_db: round(m.crestDb, 1), low_pct: m.low, mid_pct: m.mid, high_pct: m.high }
-    }
-    const master = await read({})
-    const tracks: Record<string, unknown>[] = []
-    if (a.per_track !== false) {
-      for (const t of data.tracks) {
-        if (t.kind === 'return' || !data.clips.some((c) => c.trackId === t.id && c.timelineStart < to && clipEnd(c) > from)) continue
-        tracks.push({ track: t.name, ...(t.muted && { muted: true }), ...(await read({ soloTrackId: t.id, dry: true })) })
-      }
-    }
-    return { bars: [toBar(from), toBar(to)], master, ...(tracks.length && { tracks }), note: 'Tracks are measured alone, after their effects and fader, before mastering.' }
-  },
-
   async polish_song(a) {
     const roles = Object.fromEntries(Object.entries((a.roles ?? {}) as Record<string, Role>).map(([ref, role]) => [findTrack(ref).id, role]))
     const r = await polish(POLISH_STYLES.find((s) => s.id === a.style)!, roles)
@@ -533,6 +497,18 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
       await save(a.name && a.name !== ui().project?.name ? a.name : undefined)
       return `Saved as "${ui().project?.name}" in this browser.`
     }
+    if (a.action === 'keep_version') {
+      await keepThisVersion()
+      return 'Kept. list_versions has it.'
+    }
+    if (a.action === 'list_versions') return (await versions()).map((p) => ({ version: p.id, of: p.of?.name ?? p.name ?? '', saved: new Date(p.savedAt).toISOString() }))
+    if (a.action === 'open_version') {
+      if (!a.name) throw new Error('Say which one: name, with the version from list_versions.')
+      if (!(await versions()).some((p) => p.id === a.name)) throw new Error('No such version. list_versions has them.')
+      guardUnsaved(a)
+      await open(a.name)
+      return 'Opened as a song of its own; the project it came from is untouched. Save it under a name to keep it.'
+    }
     if (a.action === 'new') {
       guardUnsaved(a)
       newProject()
@@ -553,6 +529,20 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     guardUnsaved(a)
     if (!(await open(saved.id))) throw new Error("It couldn't be opened.")
     return `Opened ${saved.name}.`
+  },
+
+  batch(a) {
+    const steps = a.steps as { tool: string; args?: Args }[]
+    const results: unknown[] = []
+    steps.forEach((step, i) => {
+      if (!BATCHABLE.has(step.tool)) throw new Error(`Step ${i + 1}: "${step.tool}" can't go in a batch. These can: ${[...BATCHABLE].join(', ')}.`)
+      try {
+        results.push(COMMANDS[step.tool](step.args ?? {}) ?? 'Done.')
+      } catch (e) {
+        throw new Error(`Step ${i + 1} (${step.tool}): ${e instanceof Error ? e.message : String(e)} Nothing in this batch was applied.`, { cause: e })
+      }
+    })
+    return a.brief === false ? results : results.map((r) => (r && typeof r === 'object' && 'id' in r ? { id: r.id, ...('name' in r && { name: r.name }) } : r))
   },
 
   async search_sounds(a) {
@@ -650,19 +640,24 @@ function readMastering() {
   }
 }
 
-const READ_ONLY = new Set(['get_project', 'get_notes', 'list_sounds', 'analyze_mix'])
+/** Everything that finishes at once, so a batch is one undo step and can be taken back whole. */
+const BATCHABLE = new Set(['set_song', 'add_track', 'update_track', 'delete_track', 'write_clip', 'update_clip', 'delete_clip', 'edit_range', 'add_effect', 'set_device', 'remove_effect', 'automate', 'set_mastering'])
+const READ_ONLY = new Set(['get_project', 'get_notes', 'list_sounds', 'analyze_mix', 'render_preview', 'render_master', 'render_stems', 'search_sounds'])
 export const changesProject = (name: string): boolean => !READ_ONLY.has(name)
 
-export async function runCommand(name: string, args: Args): Promise<unknown> {
+export async function runCommand(name: string, { project_id: wanted, ...args }: Args): Promise<unknown> {
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null
   if (!command) throw new Error(`This version of MyDAW doesn't know "${name}". Reload the page or update the MCP server.`)
+  if (wanted && wanted !== ui().songId) throw new Error(`Another project is open now: "${ui().project?.name ?? 'not saved'}" (${ui().songId}). Nothing was done. Look at it with get_project, or ask the user to go back.`)
   const before = project()
+  const mastering = useMasteringStore.getState()
   let result: unknown
   try {
     result = asOneUndo(() => command(args))
   } catch (e) {
     // It failed halfway: take back what it had done, so the user isn't left with half a change.
     if ((Object.keys(projectData(before)) as (keyof typeof before)[]).some((k) => project()[k] !== before[k])) undo()
+    useMasteringStore.setState(mastering)
     throw e
   }
   return await result

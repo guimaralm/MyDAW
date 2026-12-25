@@ -68,6 +68,8 @@ export function setBridgeEnabled(enabled: boolean): void {
 }
 
 /** Pick up where the last visit left off. */
-export function restoreBridge(): void {
-  if (localStorage.getItem(REMEMBER)) setBridgeEnabled(true)
+export function restoreBridge(busyElsewhere = false): void {
+  if (!localStorage.getItem(REMEMBER)) return
+  if (busyElsewhere) useBridgeStore.setState({ status: 'elsewhere' })
+  else setBridgeEnabled(true)
 }

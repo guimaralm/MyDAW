@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { connectEngine, importFiles, restoreAutosave } from './actions'
+import { connectEngine, importFiles, restoreLast } from './actions'
 import { Browser } from './components/Browser/Browser'
 import { DetailPanel } from './components/Detail/DetailPanel'
 import { MasteringPanel } from './components/MasteringPanel/MasteringPanel'
@@ -17,6 +17,7 @@ import { CropModal } from './components/Timeline/CropModal'
 import { restoreBridge } from './remote/bridge'
 import { restoreRelay } from './remote/relay'
 import { droppedFiles, hasFiles } from './lib/drag'
+import { otherTabs } from './services/tab'
 import { useProjectStore } from './stores/projectStore'
 import { setUi, toast, useUiStore } from './stores/uiStore'
 import { Icon } from './components/ui/Icon'
@@ -51,12 +52,15 @@ export default function App() {
 
   useEffect(() => {
     const disconnect = connectEngine()
-    restoreAutosave()
-      .catch(() => toast("Couldn't reopen your last session", true))
+    restoreLast()
+      .catch((e: Error) => toast(`Couldn't reopen your last song. ${e.message}`, true))
       .finally(() => {
         setReady(true)
-        restoreBridge()
-        restoreRelay()
+        // An assistant is talking to one tab. Opening a second one mustn't pull it away from the song.
+        void otherTabs().then((others) => {
+          restoreBridge(others.size > 0)
+          restoreRelay(others.size > 0)
+        })
       })
     return disconnect
   }, [])

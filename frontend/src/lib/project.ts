@@ -1,4 +1,5 @@
 import type { Clip, Device, ProjectData, Track, TrackKind } from '../types/project'
+import { deviceDef } from '../audio-engine/devices/params'
 import { makeDevice } from '../audio-engine/devices/presets'
 import { uid } from './clipOps'
 
@@ -42,6 +43,10 @@ export function emptyProject(): ProjectData {
 /** Fill in whatever an older save didn't have, so projects from before instruments still open. */
 export function upgradeProject(saved: Partial<ProjectData> & { tracks: Partial<Track>[]; clips: Clip[] }): ProjectData {
   const base = emptyProject()
+  // Better not to open it than to open it with something else in the place of what we don't know.
+  const devices = [...saved.tracks.flatMap((t) => [t.instrument, ...(t.devices ?? [])]), ...(saved.masterDevices ?? [])]
+  const unknown = devices.find((d) => d && !deviceDef(d.type))
+  if (unknown) throw new Error(`This project uses "${unknown.type}", which this version of MyDAW doesn't have. Reload the page to get the latest one.`)
   const tracks = saved.tracks.map((t) => ({ ...makeTrack('audio', 'Track'), ...t }) as Track)
   return {
     ...base,

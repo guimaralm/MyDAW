@@ -133,7 +133,7 @@ export function replaceLink(): void {
   void listen()
 }
 
-export function restoreRelay(): void {
+export function restoreRelay(busyElsewhere = false): void {
   window.addEventListener('pagehide', leave)
   // Back from the browser's page cache: the server has already said goodbye to us.
   window.addEventListener('pageshow', (e) => {
@@ -141,5 +141,7 @@ export function restoreRelay(): void {
     stop('off')
     void listen()
   })
-  if (read()?.enabled) void listen()
+  if (!read()?.enabled) return
+  if (busyElsewhere) useRelayStore.setState({ status: 'elsewhere' })
+  else void listen()
 }

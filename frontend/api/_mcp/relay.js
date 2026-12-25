@@ -239,3 +239,24 @@ export async function listen(id, tab, cursor) {
     },
   })
 }
+
+const FILE_S = 3600
+const FILES_AN_HOUR = 120
+const file = (name) => `mydaw:file:${name}`
+
+/** Keep a rendered file for an hour under a name nobody can guess. */
+export async function keepFile(id, { data, name }) {
+  await wakeRedis()
+  const { main } = redis()
+  const count = `mydaw:files:${id}`
+  const [[, n]] = await main.multi().incr(count).expire(count, FILE_S, 'NX').exec()
+  if (n > FILES_AN_HOUR) throw new RelayError(429, 'too many files this hour')
+  const key = `${randomUUID()}.${name.split('.').pop().replace(/[^a-z0-9]/gi, '')}`
+  await main.set(file(key), Buffer.from(data, 'base64'), 'EX', FILE_S)
+  return key
+}
+export async function readFile(name) {
+  if (!/^[\w-]{36}\.(mp3|wav)$/.test(name)) return null
+  await wakeRedis()
+  return redis().main.getBuffer(file(name))
+}

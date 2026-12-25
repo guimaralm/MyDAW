@@ -54,6 +54,9 @@ function run(x: Float32Array, [b0, b1, b2, a1, a2]: Biquad): Float32Array {
 const energy = (x: Float32Array): number => x.reduce((sum, v) => sum + v * v, 0)
 const db = (power: number): number => (power > 1e-12 ? 10 * Math.log10(power) : -120)
 
+/** Filtered the way ears weigh loudness (BS.1770). */
+export const kWeighted = (x: Float32Array, fs: number): Float32Array => run(run(x, highShelf(fs, 1681.97, 4, 0.7072)), highPass(fs, 38.1355, 0.5003))
+
 export function measure(channels: Float32Array[], fs: number): Loudness {
   const block = Math.round(fs * 0.4)
   const hop = Math.round(fs * 0.1)
@@ -68,7 +71,7 @@ export function measure(channels: Float32Array[], fs: number): Loudness {
     total += energy(x)
     low += energy(run(x, lowPass(fs, 150)))
     high += energy(run(x, highPass(fs, 2500, Math.SQRT1_2)))
-    const weighted = run(run(x, highShelf(fs, 1681.97, 4, 0.7072)), highPass(fs, 38.1355, 0.5003))
+    const weighted = kWeighted(x, fs)
     for (let b = 0; b < blocks.length; b++) {
       blocks[b] += energy(weighted.subarray(b * hop, b * hop + block)) / block
     }

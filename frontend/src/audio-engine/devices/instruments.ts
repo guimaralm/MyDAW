@@ -3,7 +3,7 @@ import { dbToLin, midiToHz } from '../../lib/music'
 import { bufferCache } from '../bufferCache'
 import { PADS, drumBuffer, nearestPad } from './drumKits'
 import { padValue, paramValue } from './params'
-import { RECORDED, recorded, recordedKit, regionsFor, type Region } from './recorded'
+import { RECORDED, recorded, recordedFile, recordedKit, regionsFor, type Region } from './recorded'
 
 export interface Voice {
   /** Let go of the key: the release phase starts at `when`. */
@@ -369,8 +369,12 @@ function createRecorded(ctx: BaseAudioContext, initial: Device): InstrumentNode 
   const tone = ctx.createBiquadFilter()
   tone.type = 'lowpass'
   tone.connect(output)
-  const chosen = () => RECORDED[Math.round(paramValue(device, 'inst'))] ?? RECORDED[0]
-  recorded.request(chosen().file)
+  const chosen = () => RECORDED[Math.round(paramValue(device, 'inst'))] as (typeof RECORDED)[number] | undefined
+  const fetchIt = () => {
+    const sound = chosen()
+    if (sound) recorded.request(sound.file)
+  }
+  fetchIt()
 
   function play(region: Region, buffer: AudioBuffer, pitch: number, level: number, bright: number, when: number): Voice {
     const [bankAttack, hold, decay, sustain, release] = region.env
@@ -424,16 +428,17 @@ function createRecorded(ctx: BaseAudioContext, initial: Device): InstrumentNode 
     output,
     update(next) {
       device = next
-      recorded.request(chosen().file)
+      fetchIt()
     },
     set(param, value, when) {
       if (param === 'tone') glideTo(tone.frequency, value, when)
       else if (param === 'vol') glideTo(output.gain, dbToLin(value), when)
     },
     noteOn(pitch, velocity, when) {
-      const { file, trim } = chosen()
-      const bank = recorded.get(file)
+      const sound = chosen()
+      const bank = sound && recorded.get(sound.file)
       if (!bank) return SILENT
+      const { trim } = sound
       // Soft notes are quieter and duller. Dynamics at 0 plays everything at one level.
       const v = 0.8 + (velocity - 0.8) * paramValue(device, 'dyn')
       const level = (v * v * 0.75 + v * 0.25) * dbToLin(trim)
@@ -450,11 +455,7 @@ function createRecorded(ctx: BaseAudioContext, initial: Device): InstrumentNode 
 
 /** Recordings a set of devices needs before an offline render, which can't wait for downloads. */
 export async function loadRecordings(devices: (Device | undefined)[]): Promise<void> {
-  const files = devices.flatMap((d) => {
-    if (d?.type === 'recorded') return [(RECORDED[Math.round(paramValue(d, 'inst'))] ?? RECORDED[0]).file]
-    const kit = d?.type === 'drums' ? recordedKit(Math.round(paramValue(d, 'kit'))) : undefined
-    return kit ? [kit] : []
-  })
+  const files = devices.flatMap((d) => (d && recordedFile(d)) ?? [])
   await Promise.all([...new Set(files)].map((f) => recorded.load(f)))
 }
 

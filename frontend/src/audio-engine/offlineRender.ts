@@ -22,6 +22,10 @@ export interface RenderOptions {
   to?: number
   /** Render only this track (through its own effects and sends), without the mastering chain. */
   soloTrackId?: string
+  /** The same for several tracks together. */
+  soloTrackIds?: string[]
+  /** Leave out the soloed tracks' own effects and sends, to hear the bare sound. */
+  bypassEffects?: boolean
   /** End exactly at `to` instead of letting reverb and release tails ring out. */
   cutTail?: boolean
   /** Skip the mastering chain (stems, bouncing a track in place). */
@@ -42,9 +46,13 @@ export async function renderMix(
   mastering: RenderMasteringSettings,
   options: RenderOptions = {},
 ): Promise<AudioBuffer> {
-  const solo = options.soloTrackId
+  const only = options.soloTrackIds ?? (options.soloTrackId ? [options.soloTrackId] : null)
+  const solo = only && new Set(only)
   const p: ProjectData = solo
-    ? { ...project, tracks: project.tracks.map((t) => ({ ...t, soloed: t.id === solo, muted: t.id === solo ? false : t.muted })) }
+    ? { ...project, tracks: project.tracks.map((t) => {
+        const chosen = solo.has(t.id)
+        return { ...t, soloed: chosen, muted: chosen ? false : t.muted, ...(chosen && options.bypassEffects && { devices: [], sends: {} }) }
+      }) }
     : project
   const from = options.from ?? 0
   const to = options.to ?? p.clips.reduce((max, c) => Math.max(max, clipEnd(c)), 0)
@@ -52,7 +60,7 @@ export async function renderMix(
   if (duration <= 0) throw new Error('There is nothing in the arrangement to export')
 
   // A solo render still needs whatever keys its compressors.
-  const heard = p.tracks.filter((t) => !solo || t.id === solo || p.tracks.some((o) => o.devices.some((d) => d.sidechainTrackId === t.id)))
+  const heard = p.tracks.filter((t) => !solo || solo.has(t.id) || p.tracks.some((o) => o.devices.some((d) => d.sidechainTrackId === t.id)))
   await Promise.all([warpCache.ensure(p.clips), loadRecordings(heard.map((t) => t.instrument))])
 
   // Effects and instruments ring on after the last clip; plain audio only needs a safety margin

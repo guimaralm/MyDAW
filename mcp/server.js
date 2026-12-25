@@ -4,7 +4,8 @@
  * arrive over stdio from the assistant and go to the tab over a WebSocket on this computer.
  * stdout belongs to MCP; anything for a person goes to stderr.
  */
-import { readFile, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { WebSocketServer } from 'ws'
@@ -91,7 +92,15 @@ async function readMedia({ path: file, ...rest }) {
   return { ...rest, name: path.basename(file), data: (await readFile(file)).toString('base64') }
 }
 
-const server = createServer(async (name, args) => send(name, name === 'import_file' ? await readMedia(args) : args))
+/** Renders go to a temporary folder, for assistants that would rather open a file. */
+async function publish({ name, data }) {
+  const folder = await mkdtemp(path.join(tmpdir(), 'mydaw-'))
+  const file = path.join(folder, path.basename(name))
+  await writeFile(file, Buffer.from(data, 'base64'))
+  return file
+}
+
+const server = createServer(async (name, args) => send(name, name === 'import_file' ? await readMedia(args) : args), { publish })
 
 listen()
 await server.connect(new StdioServerTransport())
