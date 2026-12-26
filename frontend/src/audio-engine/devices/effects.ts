@@ -15,7 +15,29 @@ export interface EffectNode {
   sidechain?: AudioNode
   setKeyed?(keyed: boolean): void
   getReductionDb?(): number
+  /** Seconds the sound comes out late, for the mixer to make up. */
+  latency?: number
   dispose(): void
+}
+
+/** How late the browser's oversampled wave shaper is, in samples. They differ, so it is measured. */
+let shaperDelay: Promise<void> | null = null
+let shaperSamples = 0
+export function measureShaper(): Promise<void> {
+  shaperDelay ??= (async () => {
+    const ctx = new OfflineAudioContext(1, 2048, 44100)
+    const shaper = ctx.createWaveShaper()
+    shaper.curve = Float32Array.from([-1, 0, 1])
+    shaper.oversample = '4x'
+    const click = ctx.createBufferSource()
+    click.buffer = ctx.createBuffer(1, 1, 44100)
+    click.buffer.getChannelData(0)[0] = 1
+    click.connect(shaper).connect(ctx.destination)
+    click.start()
+    const heard = (await ctx.startRendering()).getChannelData(0)
+    shaperSamples = heard.reduce((best, v, i) => (Math.abs(v) > Math.abs(heard[best]) ? i : best), 0)
+  })()
+  return shaperDelay
 }
 
 type Setters = Record<string, (v: number, when: number) => void>
@@ -46,11 +68,13 @@ function dryWet(ctx: BaseAudioContext) {
 }
 
 /** Plain crossfade, for effects whose wet signal is correlated with the dry one. */
-function blend(ctx: BaseAudioContext) {
+/** `latency`: how late the effect is, so the dry side waits for it instead of combing against it. */
+function blend(ctx: BaseAudioContext, latency = 0) {
   const d = dryWet(ctx)
   const dry = ctx.createGain()
   const input = ctx.createGain()
-  input.connect(dry).connect(d.output)
+  if (latency) input.connect(dry).connect(new DelayNode(ctx, { maxDelayTime: 1, delayTime: latency })).connect(d.output)
+  else input.connect(dry).connect(d.output)
   return {
     input,
     output: d.output,
@@ -118,15 +142,15 @@ function build(ctx: BaseAudioContext, device: Device): Omit<EffectNode, 'set'> &
   const to = (param: AudioParam, map = (v: number) => v) => (v: number, when: number) => glideTo(param, map(v), when)
 
   /** One processor between dry and wet, its knobs being the processor's parameters. */
-  const worklet = (name: string, params: string[], more: Setters = {}, shape: typeof blend = blend) => {
-    const b = shape(ctx)
+  const worklet = (name: string, params: string[], more: Setters = {}, shape: typeof blend = blend, latency = 0) => {
+    const b = shape(ctx, latency)
     const node = new AudioWorkletNode(ctx, name, STEREO)
     const out = ctx.createGain()
     b.input.connect(node).connect(out).connect(b.wet)
     let reduction = 0
     node.port.onmessage = (e: MessageEvent<{ reductionDb: number }>) => (reduction = e.data.reductionDb)
     return {
-      input: b.input, output: b.output, node, getReductionDb: () => reduction,
+      input: b.input, output: b.output, node, latency, getReductionDb: () => reduction,
       dispose: () => {
         node.disconnect()
         node.port.close()
@@ -138,11 +162,11 @@ function build(ctx: BaseAudioContext, device: Device): Omit<EffectNode, 'set'> &
 
   switch (type) {
     case 'multidist':
-      return worklet('multi-distortion', ['type', 'lo', 'hi', 'dLow', 'dMid', 'dHigh', 'gLow', 'gMid', 'gHigh'])
+      return worklet('multi-distortion', ['type', 'lo', 'hi', 'dLow', 'dMid', 'dHigh', 'gLow', 'gMid', 'gHigh'], {}, blend, 18 / ctx.sampleRate)
     case 'multicomp':
       return worklet('multi-compressor', ['lo', 'hi', 'tLow', 'tMid', 'tHigh', 'ratio', 'up', 'attack', 'release', 'gLow', 'gMid', 'gHigh'])
     case 'tape':
-      return worklet('tape', ['drive', 'wow', 'flutter', 'age', 'bump', 'hiss'])
+      return worklet('tape', ['drive', 'wow', 'flutter', 'age', 'bump', 'hiss'], {}, blend, 0.0065)
     case 'granular':
       return worklet('grains', ['size', 'density', 'pitch', 'random', 'spray', 'delay', 'reverse', 'spread', 'feedback', 'freeze'], {}, dryWet)
     case 'shifter':
@@ -259,14 +283,15 @@ function build(ctx: BaseAudioContext, device: Device): Omit<EffectNode, 'set'> &
       }
     }
     case 'saturator': {
-      const b = blend(ctx)
+      const latency = shaperSamples / ctx.sampleRate
+      const b = blend(ctx, latency)
       const drive = ctx.createGain()
       const shaper = ctx.createWaveShaper()
       const out = ctx.createGain()
       shaper.oversample = '4x'
       b.input.connect(drive).connect(shaper).connect(out).connect(b.wet)
       return {
-        input: b.input, output: b.output, dispose,
+        input: b.input, output: b.output, dispose, latency,
         setters: {
           curve: (v) => (shaper.curve = shaperCurve(v)),
           drive: to(drive.gain, (v) => dbToLin(v) / 4),
@@ -491,7 +516,7 @@ function build(ctx: BaseAudioContext, device: Device): Omit<EffectNode, 'set'> &
       let reduction = 0
       node.port.onmessage = (e: MessageEvent<{ reductionDb: number }>) => (reduction = e.data.reductionDb)
       return {
-        input, output: node,
+        input, output: node, latency: 0.005,
         getReductionDb: () => reduction,
         dispose: () => node.port.close(),
         setters: { gain: to(input.gain, dbToLin), ceiling: (v) => node.port.postMessage({ ceilingDb: v }) },

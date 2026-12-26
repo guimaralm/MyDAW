@@ -2,7 +2,7 @@ import { clipEnd } from '../lib/clipOps'
 import type { ProjectData } from '../types/project'
 import { loadRecordings } from './devices/instruments'
 import { MixGraph } from './graph'
-import { createMasterChain, loadWorklets } from './masterChain'
+import { MASTER_LATENCY, createMasterChain, loadWorklets } from './masterChain'
 import { applyAutomation, scheduleArrangement } from './sequencer'
 import { warpCache } from './warpCache'
 
@@ -34,6 +34,8 @@ export interface RenderOptions {
 
 const SAMPLE_RATE = 44100
 const AUTOMATION_STEP = 0.02
+/** Room for what the effects hold back, cut off again after rendering. */
+const MAX_LATENCY = 0.5
 const WINDOW = 2
 const WINDOW_LEAD = 0.25
 
@@ -69,7 +71,7 @@ export async function renderMix(
   const tail = options.cutTail ? 0 : rings ? 6 : 0.2
   const ctx = new OfflineAudioContext({
     numberOfChannels: 2,
-    length: Math.ceil((duration + tail) * SAMPLE_RATE),
+    length: Math.ceil((duration + tail + MAX_LATENCY) * SAMPLE_RATE),
     sampleRate: SAMPLE_RATE,
   })
 
@@ -119,8 +121,15 @@ export async function renderMix(
     }
   }
 
-  const rendered = await ctx.startRendering()
+  const late = graph.latency + (destination === ctx.destination ? 0 : MASTER_LATENCY)
+  const rendered = shifted(await ctx.startRendering(), Math.round(Math.min(MAX_LATENCY, late) * SAMPLE_RATE), Math.ceil((duration + tail) * SAMPLE_RATE))
   return options.cutTail || !rings ? rendered : trimSilence(rendered, duration)
+}
+
+function shifted(buffer: AudioBuffer, skip: number, length: number): AudioBuffer {
+  const out = new AudioBuffer({ numberOfChannels: 2, length, sampleRate: buffer.sampleRate })
+  for (const ch of [0, 1]) out.copyToChannel(buffer.getChannelData(ch).subarray(skip, skip + length) as Float32Array<ArrayBuffer>, ch)
+  return out
 }
 
 /** Drop the inaudible end of the tail, never cutting into the arrangement itself. */

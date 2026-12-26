@@ -35,6 +35,11 @@ class DeviceChain {
     this.output = new GainNode(ctx, DEFAULT_CHANNEL)
   }
 
+  /** Seconds the effects that are on hold the sound back. */
+  latencyOf(devices: Device[]): number {
+    return devices.reduce((sum, d) => sum + (d.on ? (this.nodes.get(d.id)?.node.latency ?? 0) : 0), 0)
+  }
+
   get(id: string): EffectNode | undefined {
     return this.nodes.get(id)?.node
   }
@@ -116,6 +121,8 @@ export class Channel {
   /** Clips and the instrument connect here. Also the sidechain tap: pre-effects, so it can't feed back. */
   readonly input: GainNode
   readonly chain: DeviceChain
+  /** Waits for the slowest track, so that all of them arrive together. */
+  readonly align: DelayNode
   readonly fader: GainNode
   readonly pan: StereoPannerNode
   readonly mute: GainNode
@@ -131,13 +138,14 @@ export class Channel {
     this.ctx = ctx
     this.input = new GainNode(ctx, DEFAULT_CHANNEL)
     this.chain = new DeviceChain(ctx)
+    this.align = new DelayNode(ctx, { ...DEFAULT_CHANNEL, maxDelayTime: 1 })
     this.fader = ctx.createGain()
     this.pan = ctx.createStereoPanner()
     this.mute = ctx.createGain()
     this.analyser = ctx.createAnalyser()
     this.analyser.fftSize = 1024
     this.input.connect(this.chain.input)
-    this.chain.output.connect(this.fader).connect(this.pan).connect(this.mute).connect(destination)
+    this.chain.output.connect(this.align).connect(this.fader).connect(this.pan).connect(this.mute).connect(destination)
     this.mute.connect(this.analyser)
   }
 
@@ -207,7 +215,7 @@ export class Channel {
     this.instrument?.dispose()
     this.chain.dispose()
     for (const s of this.sends.values()) s.disconnect()
-    for (const n of [this.input, this.fader, this.pan, this.mute]) n.disconnect()
+    for (const n of [this.input, this.align, this.fader, this.pan, this.mute]) n.disconnect()
   }
 }
 
@@ -219,6 +227,8 @@ export class Channel {
 export class MixGraph {
   readonly channels = new Map<string, Channel>()
   readonly masterChain: DeviceChain
+  /** Seconds from a note's time to when it leaves the mixer. */
+  latency = 0
   private ctx: BaseAudioContext
 
   constructor(ctx: BaseAudioContext, destination: AudioNode) {
@@ -255,6 +265,11 @@ export class MixGraph {
     }
     this.masterChain.sync(p.masterDevices, p.bpm, when, checker('master'))
     this.masterChain.syncSidechains(p.masterDevices, tapOf)
+
+    const late = new Map(p.tracks.filter((t) => t.kind !== 'return').map((t) => [t.id, this.channels.get(t.id)!.chain.latencyOf(t.devices)]))
+    const slowest = Math.max(0, ...late.values())
+    for (const [id, own] of late) this.channels.get(id)!.align.delayTime.value = slowest - own
+    this.latency = slowest + this.masterChain.latencyOf(p.masterDevices)
   }
 
   setTarget(trackId: string, target: string, value: number, when: number): void {

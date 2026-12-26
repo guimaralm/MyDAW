@@ -1,3 +1,8 @@
+import { measureShaper } from './devices/effects'
+
+/** What the chain below holds the sound back: the browser's compressor and the limiter look ahead. */
+export const MASTER_LATENCY = 0.006 + 0.005
+
 export interface MasterChain {
   input: GainNode
   eqLow: BiquadFilterNode
@@ -26,7 +31,7 @@ export function loadWorklets(ctx: BaseAudioContext): Promise<void> {
   let promise = loaded.get(ctx)
   if (!promise) {
     promise = Promise.all(
-      ['limiter-processor', 'lufs-processor', 'fx-processors', 'sound-processors', 'voice-processors'].map((n) => ctx.audioWorklet.addModule(`/worklets/${n}.js`)),
+      ['limiter-processor', 'lufs-processor', 'fx-processors', 'sound-processors', 'voice-processors'].map((n) => ctx.audioWorklet.addModule(`/worklets/${n}.js`)).concat(measureShaper()),
     ).then(() => undefined)
     loaded.set(ctx, promise)
   }
