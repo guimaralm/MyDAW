@@ -1,7 +1,9 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
+import { audioEngine } from '../../audio-engine/AudioEngine'
 import { paramDef, paramValue } from '../../audio-engine/devices/params'
 import { trackPointer } from '../../lib/drag'
 import { clamp } from '../../lib/music'
+import { useAnimationFrame } from '../../lib/useAnimationFrame'
 import { startCoalescedDrag } from '../../stores/projectStore'
 import type { Device } from '../../types/project'
 
@@ -18,8 +20,23 @@ const y = (db: number) => H / 2 - (db / DB) * (H / 2)
 let probe: OfflineAudioContext | null = null
 
 /** The real curve, asked of the browser's own filters, with a dot per band to drag. */
-export function EqGraph({ device, onChange }: { device: Device; onChange: (params: Record<string, number>) => void }) {
+export function EqGraph({ owner, device, onChange }: { owner: string; device: Device; onChange: (params: Record<string, number>) => void }) {
   const { params } = device
+  const spectrum = useRef<SVGPathElement>(null)
+  // What is sounding, behind the curve: the loudest bin around each point, tilted like music is.
+  useAnimationFrame(() => {
+    const now = audioEngine.getSpectrum(owner)
+    if (!now || !spectrum.current) return
+    let d = `M0 ${H}`
+    for (let i = 0; i < N; i++) {
+      const [a, b] = [freqs[i] * 0.98, freqs[i] * 1.03].map((f) => f / now.binHz)
+      let top = -200
+      for (let k = Math.floor(a); k <= Math.ceil(b); k++) top = Math.max(top, now.bins[k] ?? -200)
+      const db = top + 3 * Math.log2(freqs[i] / 1000)
+      d += `L${x(freqs[i]).toFixed(1)} ${clamp(H * (-(db + 15) / 75), 0, H).toFixed(1)}`
+    }
+    spectrum.current.setAttribute('d', `${d}L${W} ${H}Z`)
+  })
   const path = useMemo(() => {
     const v = (id: string) => params[id] ?? paramDef('eq', id)!.def
     probe ??= new OfflineAudioContext(1, 1, 44100)
@@ -52,6 +69,7 @@ export function EqGraph({ device, onChange }: { device: Device; onChange: (param
     <svg width={W} height={H} className="shrink-0 rounded bg-[var(--bg-app)]">
       {[100, 1000, 10000].map((f) => <line key={f} x1={x(f)} x2={x(f)} y1={0} y2={H} stroke="var(--border)" />)}
       <line x1={0} x2={W} y1={H / 2} y2={H / 2} stroke="var(--border-strong)" />
+      <path ref={spectrum} fill="var(--text-faint)" opacity="0.35" />
       <path d={`${path}L${W} ${H}L0 ${H}Z`} fill="var(--accent)" opacity="0.12" />
       <path d={path} fill="none" stroke="var(--accent)" strokeWidth="1.5" />
       {bands.map((b, i) => (

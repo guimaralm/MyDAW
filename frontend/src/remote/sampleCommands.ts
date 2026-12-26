@@ -6,8 +6,9 @@ import { renderMix } from '../audio-engine/offlineRender'
 import { warpCache } from '../audio-engine/warpCache'
 import { PADS } from '../audio-engine/devices/drumKits'
 import { analyse } from '../lib/analysis'
-import { channelsOf, crop, reverse, trimmed } from '../lib/audioEdits'
+import { channelsOf, crop, newBuffer, reverse, trimmed } from '../lib/audioEdits'
 import { clipEnd, overlapsAny, uid } from '../lib/clipOps'
+import { shiftFormants } from '../lib/formants'
 import { searchSounds } from '../lib/onlineSounds'
 import { PAD_NAMES, pitchName, pitchOf } from '../lib/pattern'
 import { makeAudioClip, makeMidiClip, makeTrack } from '../lib/project'
@@ -284,7 +285,12 @@ export const SAMPLE_COMMANDS: Record<string, (a: Args) => unknown> = {
 
   async pitch_shift_audio(a) {
     const s = await material(a)
-    return deliver(s, `${s.name} ${a.semitones > 0 ? '+' : ''}${a.semitones}`, await stretchBuffer(s.buffer, a.tape ? Math.pow(2, -a.semitones / 12) : 1, a.semitones), { key: undefined, ...(a.tape && { bpm: undefined }) })
+    if (!a.semitones && a.formants === undefined) throw new Error('Say how far to shift: semitones, formants, or both.')
+    let buffer = a.semitones ? await stretchBuffer(s.buffer, a.tape ? Math.pow(2, -a.semitones / 12) : 1, a.semitones) : s.buffer
+    // Shifting took the formants along; put them where they were asked to be.
+    if (a.formants !== undefined) buffer = newBuffer(channelsOf(buffer).map((c) => shiftFormants(c, a.formants - a.semitones)), buffer.sampleRate)
+    const signed = (v: number) => `${v > 0 ? '+' : ''}${v}`
+    return deliver(s, `${s.name} ${a.semitones ? signed(a.semitones) : `formants ${signed(a.formants)}`}`, buffer, { ...(a.semitones && { key: undefined }), ...(a.tape && { bpm: undefined }) })
   },
 
   async slice_audio(a) {

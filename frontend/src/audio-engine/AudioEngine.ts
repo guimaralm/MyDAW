@@ -771,6 +771,24 @@ class AudioEngine {
 
   private meterBuffer = new Float32Array(1024)
   /** Peak level right now, linear. */
+  private spectra = new WeakMap<AnalyserNode, { node: AnalyserNode; bins: Float32Array<ArrayBuffer> }>()
+  /** Loudness per frequency bin (dB) of what a track or the master is playing, or null before there is any sound. */
+  getSpectrum(trackId: string): { bins: Float32Array; binHz: number } | null {
+    const tap = trackId === 'master' ? this.masterChain?.analyser : this.graph?.channels.get(trackId)?.analyser
+    if (!tap || !this.context) return null
+    let s = this.spectra.get(tap)
+    if (!s) {
+      const node = this.context.createAnalyser()
+      node.fftSize = 4096
+      node.smoothingTimeConstant = 0.8
+      tap.connect(node)
+      s = { node, bins: new Float32Array(node.frequencyBinCount) }
+      this.spectra.set(tap, s)
+    }
+    s.node.getFloatFrequencyData(s.bins)
+    return { bins: s.bins, binHz: this.context.sampleRate / 4096 }
+  }
+
   getLevel(trackId: string): number {
     const analyser = trackId === 'master' ? this.masterChain?.analyser : this.graph?.channels.get(trackId)?.analyser
     if (!analyser) return 0

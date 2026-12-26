@@ -238,7 +238,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
             {device.bufferId && <button type="button" className="text-left text-[10px] text-[var(--text-dim)] underline-offset-2 hover:text-[var(--text)] hover:underline" onClick={() => updateDevice(owner, device.id, { bufferId: undefined, sampleName: undefined })}>Back to the built-in space</button>}
           </div>
         )}
-        {device.type === 'eq' && <EqGraph device={device} onChange={(patch) => updateDevice(owner, device.id, { params: { ...device.params, ...patch } })} />}
+        {device.type === 'eq' && <EqGraph owner={owner} device={device} onChange={(patch) => updateDevice(owner, device.id, { params: { ...device.params, ...patch } })} />}
         {groups.map((g) => {
           const params = def.params.filter((p) => (p.group ?? '') === g)
           const columns = Math.ceil(params.length / 2)
