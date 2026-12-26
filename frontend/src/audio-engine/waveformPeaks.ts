@@ -11,6 +11,7 @@ interface CompositeClip {
   bufferOffset: number
   duration: number
   muted: boolean
+  stretch?: number
 }
 
 /**
@@ -56,7 +57,7 @@ export function computeCompositePeaks(
     const endCol = Math.min(numColumns, Math.ceil((clip.timelineStart + clip.duration) * colsPerSec))
     const span = endCol - startCol
     if (span <= 0) continue
-    const clipPeaks = computePeaks(buffer, clip.bufferOffset, clip.duration, span)
+    const clipPeaks = computePeaks(buffer, clip.bufferOffset / (clip.stretch ?? 1), clip.duration / (clip.stretch ?? 1), span)
     for (let i = 0; i < span; i++) {
       const col = startCol + i
       if (clipPeaks.min[i] < min[col]) min[col] = clipPeaks.min[i]
@@ -67,75 +68,73 @@ export function computeCompositePeaks(
   return { min, max, peak }
 }
 
+const BLOCK = 128
+interface Overview {
+  min: Float32Array
+  max: Float32Array
+}
+const overviews = new WeakMap<AudioBuffer, Overview>()
+
 /**
- * Compute per-column min/max peaks for a slice of an AudioBuffer, mixing all channels to
- * mono. Used to draw a clip's waveform on a canvas at a given pixel width.
+ * Min/max of every 128-sample block, computed once per buffer. Drawing reads this instead of the
+ * samples, so scrolling and zooming a whole song costs nothing noticeable.
  */
-export function computePeaks(
-  buffer: AudioBuffer,
-  startSec: number,
-  durationSec: number,
-  numColumns: number,
-): Peaks {
-  const min = new Float32Array(numColumns)
-  const max = new Float32Array(numColumns)
-  if (numColumns <= 0) return { min, max, peak: 0 }
+function overviewOf(buffer: AudioBuffer): Overview {
+  let overview = overviews.get(buffer)
+  if (overview) return overview
+  const blocks = Math.ceil(buffer.length / BLOCK)
+  overview = { min: new Float32Array(blocks), max: new Float32Array(blocks) }
+  const channels = Array.from({ length: buffer.numberOfChannels }, (_, ch) => buffer.getChannelData(ch))
+  for (let b = 0; b < blocks; b++) {
+    const range = scan(channels, b * BLOCK, Math.min(buffer.length, (b + 1) * BLOCK))
+    overview.min[b] = range[0]
+    overview.max[b] = range[1]
+  }
+  overviews.set(buffer, overview)
+  return overview
+}
 
-  const sr = buffer.sampleRate
-  const channels: Float32Array[] = []
-  for (let ch = 0; ch < buffer.numberOfChannels; ch++) channels.push(buffer.getChannelData(ch))
+function scan(channels: Float32Array[], from: number, to: number): [number, number] {
+  let lo = 0
+  let hi = 0
+  for (let i = from; i < to; i++) {
+    let sum = 0
+    for (let ch = 0; ch < channels.length; ch++) sum += channels[ch][i]
+    const v = sum / channels.length
+    if (v < lo) lo = v
+    if (v > hi) hi = v
+  }
+  return [lo, hi]
+}
 
-  const startSample = Math.max(0, Math.floor(startSec * sr))
-  const endSample = Math.min(buffer.length, Math.ceil((startSec + durationSec) * sr))
-  const totalSamples = Math.max(1, endSample - startSample)
-  const samplesPerColumn = totalSamples / numColumns
+/**
+ * Per-column min/max peaks for a slice of an AudioBuffer, mixing all channels to mono. Used to
+ * draw a waveform on a canvas at a given pixel width.
+ */
+export function computePeaks(buffer: AudioBuffer, startSec: number, durationSec: number, numColumns: number): Peaks {
+  const min = new Float32Array(Math.max(0, numColumns))
+  const max = new Float32Array(Math.max(0, numColumns))
   let peak = 0
+  const first = startSec * buffer.sampleRate
+  const perColumn = (durationSec * buffer.sampleRate) / numColumns
+  const coarse = perColumn >= BLOCK * 2
+  const overview = coarse ? overviewOf(buffer) : null
+  const channels = coarse ? [] : Array.from({ length: buffer.numberOfChannels }, (_, ch) => buffer.getChannelData(ch))
 
   for (let col = 0; col < numColumns; col++) {
-    const from = startSample + Math.floor(col * samplesPerColumn)
-    const to = Math.min(endSample, startSample + Math.floor((col + 1) * samplesPerColumn))
+    const from = Math.max(0, Math.floor(first + col * perColumn))
+    const to = Math.min(buffer.length, Math.max(from + 1, Math.floor(first + (col + 1) * perColumn)))
     let lo = 0
     let hi = 0
-    for (let i = from; i < to; i++) {
-      let sum = 0
-      for (let ch = 0; ch < channels.length; ch++) sum += channels[ch][i]
-      const v = sum / channels.length
-      if (v < lo) lo = v
-      if (v > hi) hi = v
-    }
+    if (overview) {
+      for (let b = Math.floor(from / BLOCK); b < Math.ceil(to / BLOCK); b++) {
+        if (overview.min[b] < lo) lo = overview.min[b]
+        if (overview.max[b] > hi) hi = overview.max[b]
+      }
+    } else [lo, hi] = scan(channels, from, to)
     min[col] = lo
     max[col] = hi
-    if (-lo > peak) peak = -lo
-    if (hi > peak) peak = hi
+    peak = Math.max(peak, -lo, hi)
   }
   return { min, max, peak }
-}
-
-// Scanning a multi-minute buffer per redraw is expensive, and redraws happen on every zoom,
-// scroll and selection change. Cache by the exact slice + pixel width being drawn.
-const peaksCache = new Map<string, Peaks>()
-const MAX_CACHE_ENTRIES = 200
-
-/** Cached `computePeaks` for a clip's slice. `bufferId` identifies the source buffer. */
-export function getCachedPeaks(
-  bufferId: string,
-  buffer: AudioBuffer,
-  startSec: number,
-  durationSec: number,
-  numColumns: number,
-): Peaks {
-  const key = `${bufferId}|${startSec.toFixed(4)}|${durationSec.toFixed(4)}|${numColumns}`
-  const hit = peaksCache.get(key)
-  if (hit) return hit
-  const computed = computePeaks(buffer, startSec, durationSec, numColumns)
-  if (peaksCache.size >= MAX_CACHE_ENTRIES) {
-    const oldest = peaksCache.keys().next().value
-    if (oldest !== undefined) peaksCache.delete(oldest)
-  }
-  peaksCache.set(key, computed)
-  return computed
-}
-
-export function clearPeaksCache(): void {
-  peaksCache.clear()
 }

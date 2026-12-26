@@ -13,5 +13,5 @@ export const bufferCache = {
 }
 
 if (import.meta.env.DEV) {
-  ;(window as unknown as { __bufferCache: typeof bufferCache }).__bufferCache = bufferCache
+  ;(globalThis as unknown as { __bufferCache: typeof bufferCache }).__bufferCache = bufferCache
 }

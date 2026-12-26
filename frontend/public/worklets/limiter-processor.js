@@ -7,6 +7,13 @@
  * reduction has to already be in effect by the time a loud sample reaches the output, not
  * just triggered by it. Release is smoothed to avoid audible pumping; attack is instant.
  */
+const BETWEEN = [0.25, 0.5, 0.75].map((f) =>
+  Float64Array.from({ length: 12 }, (_, i) => {
+    const t = i - 5 - f
+    return (Math.sin(Math.PI * t) / (Math.PI * t)) * (0.5 + 0.5 * Math.cos((Math.PI * t) / 6.5))
+  }),
+)
+
 class LimiterProcessor extends AudioWorkletProcessor {
   constructor() {
     super()
@@ -16,6 +23,10 @@ class LimiterProcessor extends AudioWorkletProcessor {
     this.delayBuffers = null
     this.peakWindow = null
     this.writeIndex = 0
+    // Between two samples the wave can go higher than either. Three points in between show how high.
+    this.truePeak = true
+    this.recent = [new Float32Array(16), new Float32Array(16)]
+    this.recentAt = 0
     this.gainReduction = 1
     // Report the worst (lowest) gain reduction over ~100ms windows so the UI meter is legible.
     this.minGainThisWindow = 1
@@ -26,6 +37,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
       if (typeof event.data?.ceilingDb === 'number') {
         this.ceiling = Math.pow(10, event.data.ceilingDb / 20)
       }
+      if (typeof event.data?.truePeak === 'boolean') this.truePeak = event.data.truePeak
     }
   }
 
@@ -47,7 +59,18 @@ class LimiterProcessor extends AudioWorkletProcessor {
       for (let ch = 0; ch < numChannels; ch++) {
         const abs = Math.abs(input[ch][i])
         if (abs > peak) peak = abs
+        if (!this.truePeak || ch > 1) continue
+        const x = this.recent[ch]
+        x[this.recentAt & 15] = input[ch][i]
+        if (abs < this.ceiling * 0.5) continue
+        for (const h of BETWEEN) {
+          let y = 0
+          for (let k = 0; k < 12; k++) y += h[k] * x[(this.recentAt - 11 + k) & 15]
+          if (y > peak) peak = y
+          else if (-y > peak) peak = -y
+        }
       }
+      this.recentAt++
       this.peakWindow[this.writeIndex] = peak
 
       let windowMaxPeak = 0

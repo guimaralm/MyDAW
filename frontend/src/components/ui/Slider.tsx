@@ -1,3 +1,5 @@
+import { Range } from './Range'
+
 interface SliderProps {
   label: string
   value: number
@@ -9,7 +11,6 @@ interface SliderProps {
   resetTo?: number
   /** Fraction digits in the readout. */
   precision?: number
-  accent?: string
   onChange: (value: number) => void
 }
 
@@ -27,7 +28,6 @@ export function Slider({
   unit = '',
   resetTo,
   precision = 1,
-  accent = 'var(--accent)',
   onChange,
 }: SliderProps) {
   const detentPct = resetTo === undefined ? null : ((resetTo - min) / (max - min)) * 100
@@ -42,16 +42,15 @@ export function Slider({
             style={{ left: `${detentPct}%` }}
           />
         )}
-        <input
-          type="range"
+        <Range
+          aria-label={label}
           min={min}
           max={max}
           step={step}
           value={value}
           onChange={(e) => onChange(Number(e.target.value))}
           onDoubleClick={() => resetTo !== undefined && onChange(resetTo)}
-          className="relative w-full"
-          style={{ accentColor: accent }}
+          className="relative block w-full"
           title={resetTo !== undefined ? 'Double-click to reset' : undefined}
         />
       </div>
@@ -71,7 +70,7 @@ export function ReductionMeter({ label, reductionDb, max = 20 }: { label: string
       <span className="w-[68px] shrink-0 text-[10px] text-[var(--text-faint)]">{label}</span>
       <div className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-app)]">
         <div
-          className="absolute right-0 top-0 h-full rounded-full bg-[var(--warn)] transition-[width] duration-75"
+          className="absolute right-0 top-0 h-full rounded-full bg-[var(--accent)] transition-[width] duration-75"
           style={{ width: `${(amount / max) * 100}%` }}
         />
       </div>

@@ -1,3 +1,7 @@
+import { useEffect, useState } from 'react'
+import { audioEngine, type LufsReading } from '../../audio-engine/AudioEngine'
+import { useMasteringStore } from '../../stores/masteringStore'
+import { setUi, useUiStore } from '../../stores/uiStore'
 import { Button } from '../ui/Button'
 import { ReductionMeter, Slider } from '../ui/Slider'
 
@@ -14,7 +18,7 @@ function formatLufs(value: number): string {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-2 border-b border-[var(--border)] px-3 py-3 last:border-0">
+    <section data-section={title} className="flex flex-col gap-2 border-b border-[var(--border)] px-3 py-3 last:border-0">
       <h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-faint)]">{title}</h3>
       <div className="flex flex-col gap-1.5">{children}</div>
     </section>
@@ -39,32 +43,25 @@ function LoudnessReadout({ label, value, highlight }: { label: string; value: nu
   )
 }
 
-interface MasteringPanelProps {
-  eqLowDb: number
-  eqMidDb: number
-  eqHighDb: number
-  compressorThreshold: number
-  compressorRatio: number
-  limiterCeilingDb: number
-  masterGainDb: number
-  bypassed: boolean
-  momentaryLufs: number
-  shortTermLufs: number
-  integratedLufs: number
-  compressorReductionDb: number
-  limiterReductionDb: number
-  onToggleBypass: () => void
-  onMasterGainChange: (v: number) => void
-  onEqLowChange: (v: number) => void
-  onEqMidChange: (v: number) => void
-  onEqHighChange: (v: number) => void
-  onCompressorThresholdChange: (v: number) => void
-  onCompressorRatioChange: (v: number) => void
-  onLimiterCeilingChange: (v: number) => void
-}
+export function MasteringPanel() {
+  const props = useMasteringStore()
+  const bypassed = useUiStore((s) => s.masteringBypassed)
+  const [lufs, setLufs] = useState<LufsReading>({ momentaryLufs: -Infinity, shortTermLufs: -Infinity, integratedLufs: -Infinity })
+  const [reduction, setReduction] = useState({ compressor: 0, limiter: 0 })
 
-export function MasteringPanel(props: MasteringPanelProps) {
-  const { bypassed } = props
+  useEffect(() => {
+    audioEngine.onLufsUpdate(setLufs)
+    const timer = window.setInterval(() => setReduction(audioEngine.getReductionDb()), 80)
+    return () => {
+      audioEngine.onLufsUpdate(null)
+      window.clearInterval(timer)
+      // The switch is only visible here, so closing the panel mustn't leave it on.
+      audioEngine.setChainBypass(false)
+      setUi({ masteringBypassed: false })
+    }
+  }, [])
+  useEffect(() => audioEngine.setChainBypass(bypassed), [bypassed])
+
   return (
     <aside className="flex w-[300px] shrink-0 flex-col border-l border-[var(--border)] bg-[var(--bg-panel)]">
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-[var(--border)] px-3">
@@ -73,7 +70,7 @@ export function MasteringPanel(props: MasteringPanelProps) {
           size="sm"
           variant={bypassed ? 'default' : 'ghost'}
           active={bypassed}
-          onClick={props.onToggleBypass}
+          onClick={() => setUi({ masteringBypassed: !bypassed })}
           title="Compare processed vs. original (A/B)"
         >
           {bypassed ? 'Bypassed' : 'Bypass'}
@@ -81,16 +78,16 @@ export function MasteringPanel(props: MasteringPanelProps) {
       </div>
 
       <div className={`flex-1 overflow-y-auto ${bypassed ? 'opacity-45' : ''}`}>
-        <div className="grid grid-cols-3 gap-1.5 px-3 py-3">
-          <LoudnessReadout label="Mom" value={props.momentaryLufs} />
-          <LoudnessReadout label="Short" value={props.shortTermLufs} />
-          <LoudnessReadout label="Integrated" value={props.integratedLufs} highlight />
+        <div data-section="Loudness" className="grid grid-cols-3 gap-1.5 px-3 py-3">
+          <LoudnessReadout label="Mom" value={lufs.momentaryLufs} />
+          <LoudnessReadout label="Short" value={lufs.shortTermLufs} />
+          <LoudnessReadout label="Integrated" value={lufs.integratedLufs} highlight />
         </div>
 
         <Section title="EQ">
-          <Slider label="Low" value={props.eqLowDb} min={-12} max={12} step={0.5} unit="dB" resetTo={0} onChange={props.onEqLowChange} />
-          <Slider label="Mid" value={props.eqMidDb} min={-12} max={12} step={0.5} unit="dB" resetTo={0} onChange={props.onEqMidChange} />
-          <Slider label="High" value={props.eqHighDb} min={-12} max={12} step={0.5} unit="dB" resetTo={0} onChange={props.onEqHighChange} />
+          <Slider label="Low" value={props.eqLowDb} min={-12} max={12} step={0.5} unit="dB" resetTo={0} onChange={props.setEqLowDb} />
+          <Slider label="Mid" value={props.eqMidDb} min={-12} max={12} step={0.5} unit="dB" resetTo={0} onChange={props.setEqMidDb} />
+          <Slider label="High" value={props.eqHighDb} min={-12} max={12} step={0.5} unit="dB" resetTo={0} onChange={props.setEqHighDb} />
         </Section>
 
         <Section title="Compressor">
@@ -103,7 +100,7 @@ export function MasteringPanel(props: MasteringPanelProps) {
             unit="dB"
             resetTo={-24}
             precision={0}
-            onChange={props.onCompressorThresholdChange}
+            onChange={props.setCompressorThreshold}
           />
           <Slider
             label="Ratio"
@@ -113,9 +110,9 @@ export function MasteringPanel(props: MasteringPanelProps) {
             step={0.5}
             unit=":1"
             resetTo={3}
-            onChange={props.onCompressorRatioChange}
+            onChange={props.setCompressorRatio}
           />
-          <ReductionMeter label="Reduction" reductionDb={props.compressorReductionDb} />
+          <ReductionMeter label="Reduction" reductionDb={reduction.compressor} />
         </Section>
 
         <Section title="Limiter">
@@ -127,9 +124,9 @@ export function MasteringPanel(props: MasteringPanelProps) {
             step={0.1}
             unit="dB"
             resetTo={-1}
-            onChange={props.onLimiterCeilingChange}
+            onChange={props.setLimiterCeilingDb}
           />
-          <ReductionMeter label="Reduction" reductionDb={props.limiterReductionDb} />
+          <ReductionMeter label="Reduction" reductionDb={reduction.limiter} />
         </Section>
 
         <Section title="Master">
@@ -141,7 +138,7 @@ export function MasteringPanel(props: MasteringPanelProps) {
             step={0.5}
             unit="dB"
             resetTo={0}
-            onChange={props.onMasterGainChange}
+            onChange={props.setMasterGainDb}
           />
         </Section>
       </div>
