@@ -13,6 +13,7 @@ Working well:
 - Listen to your work: render_preview after shaping a sound, render_master after mixing. If you cannot hear audio, read the spectrogram and the measurements. Fix what is wrong and listen again.
 - analyze_mix on 4 to 8 bars of the fullest section gives numbers for every track. As a start, let the kick lead, the bass sit 3 to 6 LUFS under it, and everything else lower.
 - Sound design: the wave and kick instruments go far beyond presets; list_sounds with device shows every knob. search_samples has breaks, impacts, textures and kicks; source "online" finds real voices and field recordings.
+- Crush or distort in parallel to keep the punch: a rack keeps the dry sound and mixes up to four chains of effects under it.
 - Resample to make sounds nobody else has: write a part, resample_range, reverse_audio or stretch_audio or slice_audio, then load_sample as an instrument and play it.
 - Loops feel alive with shape_notes: groove, chance, locks and small differences every time.
 - For a whole arrangement use batch. To be sure you are still in the same song, pass project_id from get_project.

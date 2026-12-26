@@ -38,6 +38,7 @@ const listening = {
   picture: z.boolean().optional().describe('Include a spectrogram image. Default true'),
   as: z.enum(['audio', 'link']).optional().describe('audio (default): the sound itself, plus a link. link: only a link to the file, for clients that cannot take audio in an answer'),
 }
+const rackId = z.string().describe('Id of the rack; not needed if the track has only one')
 const sampleId = z.string().max(100).describe('Sample id from search_samples, import_sample or a tool that makes samples')
 const note = z.union([z.string(), z.number().int().min(0).max(127)])
 const tail = z.boolean().optional().describe('Let echoes and reverb ring out past the end')
@@ -115,13 +116,13 @@ export const TOOLS = {
   },
   add_effect: {
     title: 'Add an effect', annotations: EDIT,
-    input: { track: trackOrMaster, type: z.enum(['eq', 'compressor', 'filter', 'saturator', 'delay', 'reverb', 'chorus', 'phaser', 'tremolo', 'crusher', 'utility', 'limiter', 'multidist', 'multicomp', 'tape', 'convolution', 'granular', 'shifter', 'resonator', 'transient', 'stutter']), preset: z.string().optional(), params: params.optional(), sidechain_track: track.optional().describe('Compressor: duck from this track, usually the kick'), position: z.number().int().min(1).optional() },
-    description: 'Add an effect to a track, a return or the master, at the end of the chain unless position is given.',
+    input: { track: trackOrMaster, type: z.enum(['eq', 'compressor', 'filter', 'saturator', 'delay', 'reverb', 'chorus', 'phaser', 'tremolo', 'crusher', 'utility', 'limiter', 'multidist', 'multicomp', 'tape', 'convolution', 'granular', 'shifter', 'resonator', 'transient', 'stutter', 'rack']).describe('rack: up to four chains of effects in parallel, mixed with the dry sound'), preset: z.string().optional(), params: params.optional(), sidechain_track: track.optional().describe('Compressor: duck from this track, usually the kick'), position: z.number().int().min(1).optional().describe('Place in the track\'s chain, or in the rack\'s chain, from 1'), rack: rackId.optional(), chain: z.number().int().min(1).max(4).optional().describe('Put it inside a rack, in this parallel chain. Default 1') },
+    description: 'Add an effect to a track, a return or the master, at the end of the chain unless position is given. For parallel processing add a rack, then effects with chain 1 to 4; the rack has the level, pan and mute of each chain (vol1, pan1, mute1…) and of the dry sound (dry, -60 is off). Chains are kept in time with each other.',
   },
   set_device: {
     title: 'Turn knobs', annotations: EDIT,
-    input: { track: trackOrMaster, device: z.string().describe('Device id, its type if there is only one, or "instrument"'), params: params.optional(), on: z.boolean().optional(), sidechain_track: z.string().optional().describe('Empty text turns the sidechain off') },
-    description: 'Change parameters of an instrument or effect, or switch it on or off. Other parameters keep their values.',
+    input: { track: trackOrMaster, device: z.string().describe('Device id, its type if there is only one, or "instrument"'), params: params.optional(), on: z.boolean().optional(), sidechain_track: z.string().optional().describe('Empty text turns the sidechain off'), rack: rackId.optional(), chain: z.number().int().min(0).max(4).optional().describe('Move the effect into this chain of a rack; 0 takes it out'), position: z.number().int().min(1).optional().describe('Move it to this place in its chain') },
+    description: 'Change parameters of an instrument or effect, switch it on or off, or move an effect along its chain or in and out of a parallel rack. Other parameters keep their values.',
   },
   remove_effect: { title: 'Remove an effect', annotations: REMOVE, input: { track: trackOrMaster, device: z.string().describe('Device id, or its type if there is only one') }, description: 'Take an effect off a track or the master.' },
   automate: {

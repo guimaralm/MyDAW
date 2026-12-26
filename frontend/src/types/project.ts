@@ -22,6 +22,7 @@ export type EffectType =
   | 'resonator'
   | 'transient'
   | 'stutter'
+  | 'rack'
 export type InstrumentType = 'synth' | 'drums' | 'sampler' | 'recorded' | 'wave' | 'kick'
 
 /** One recording of a multisampled instrument, and when to use it. Several for the same notes take turns. */
@@ -45,6 +46,9 @@ export interface Device {
   params: Record<string, number>
   /** Added by "Make it sound good", which replaces it the next time. */
   auto?: boolean
+  /** Inside this rack, in this parallel chain (from 1). */
+  rack?: string
+  chain?: number
   /** Compressor only: duck from this track's signal instead of its own. */
   sidechainTrackId?: string
   /** Sampler: more recordings, by key and velocity. They replace the single sample. */

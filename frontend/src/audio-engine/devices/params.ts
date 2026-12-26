@@ -247,6 +247,18 @@ export const INSTRUMENT_DEFS: Record<InstrumentType, DeviceDef> = {
 }
 
 export const EFFECT_DEFS: Record<EffectType, DeviceDef> = {
+  rack: {
+    type: 'rack',
+    name: 'Parallel Rack',
+    hint: 'Up to four chains of effects side by side, mixed with the dry sound',
+    params: [
+      db('dry', 'Dry', -60, 6),
+      ...[1, 2, 3, 4].flatMap((n) => [
+        db(`vol${n}`, 'Level', -60, 12, 0, `Chain ${n}`), num(`pan${n}`, 'Pan', -1, 1, 0, `Chain ${n}`), choice(`mute${n}`, 'Mute', ['No', 'Yes'], 0, `Chain ${n}`),
+      ]),
+      db('out', 'Output', -24, 12),
+    ],
+  },
   eq: {
     type: 'eq',
     name: 'EQ Six',

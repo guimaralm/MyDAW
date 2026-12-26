@@ -17,6 +17,8 @@ export interface EffectNode {
   getReductionDb?(): number
   /** Seconds the sound comes out late, for the mixer to make up. */
   latency?: number
+  /** Parallel rack: where its chains start and end, and how long each, and the dry sound, must wait. */
+  rack?: { split: AudioNode; ends: AudioNode[]; align(dry: number, chains: number[]): void }
   dispose(): void
 }
 
@@ -484,6 +486,33 @@ function build(ctx: BaseAudioContext, device: Device): Omit<EffectNode, 'set'> &
         setters: { bits: to(node.parameters.get('bits')!), down: to(node.parameters.get('down')!), mix: b.mix },
       }
     }
+    case 'rack': {
+      const input = new GainNode(ctx, { channelCount: 2, channelCountMode: 'explicit' })
+      const split = ctx.createGain()
+      const output = ctx.createGain()
+      const dry = ctx.createGain()
+      const wait = () => new DelayNode(ctx, { maxDelayTime: 1 })
+      const dryWait = wait()
+      input.connect(split)
+      input.connect(dry).connect(dryWait).connect(output)
+      const level = (v: number) => (v <= -60 ? 0 : dbToLin(v))
+      const lanes = [1, 2, 3, 4].map((n) => {
+        const end = new GainNode(ctx, { channelCount: 2, channelCountMode: 'explicit' })
+        const [gain, pan, late] = [ctx.createGain(), ctx.createStereoPanner(), wait()]
+        end.connect(gain).connect(pan).connect(late).connect(output)
+        let [vol, muted] = [0, 0]
+        const apply = (w: number) => glideTo(gain.gain, muted ? 0 : level(vol), w)
+        return { end, late, setters: { [`vol${n}`]: (v, w) => { vol = v; apply(w) }, [`mute${n}`]: (v, w) => { muted = v; apply(w) }, [`pan${n}`]: to(pan.pan) } as Setters }
+      })
+      return {
+        input, output, dispose: () => { input.disconnect(); split.disconnect() },
+        rack: {
+          split, ends: lanes.map((l) => l.end),
+          align: (d, chains) => { dryWait.delayTime.value = d; lanes.forEach((l, i) => (l.late.delayTime.value = chains[i])) },
+        },
+        setters: { dry: to(dry.gain, level), out: to(output.gain, dbToLin), ...Object.assign({}, ...lanes.map((l) => l.setters)) },
+      }
+    }
     case 'utility': {
       // Mid/side: each output is own*(1+w)/2 + other*(1-w)/2.
       const input = ctx.createGain()
@@ -516,7 +545,7 @@ function build(ctx: BaseAudioContext, device: Device): Omit<EffectNode, 'set'> &
       let reduction = 0
       node.port.onmessage = (e: MessageEvent<{ reductionDb: number }>) => (reduction = e.data.reductionDb)
       return {
-        input, output: node, latency: 0.005,
+        input, output: node, latency: Math.round(0.005 * ctx.sampleRate) / ctx.sampleRate,
         getReductionDb: () => reduction,
         dispose: () => node.port.close(),
         setters: { gain: to(input.gain, dbToLin), ceiling: (v) => node.port.postMessage({ ceilingDb: v }) },

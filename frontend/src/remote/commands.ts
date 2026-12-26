@@ -15,6 +15,7 @@ import { PAD_NAMES, pitchName, pitchOf, readPattern } from '../lib/pattern'
 import { STYLES as POLISH_STYLES, type Role } from '../lib/polish'
 import { makeMidiClip, makeTrack } from '../lib/project'
 import { GROOVES, applyGroove, grooveOf } from '../lib/groove'
+import { RACK_PRESETS, rackContents, rehouse } from '../lib/racks'
 import { SCALES } from '../lib/scales'
 import { STYLES, buildStyle } from '../lib/starters'
 import { polish } from '../polishActions'
@@ -51,6 +52,15 @@ function findDevice(trackRef: string, ref: string): { owner: string; device: Dev
   throw new Error(`${found.length ? `More than one device matches "${ref}"; use its id` : `No device "${ref}" there`}. On it: ${list}.`)
 }
 
+/** Which rack and chain an effect should go in. `on` is the track's devices as they are now. */
+function chainFrom(owner: string, a: Args, moving?: Device): { rack: string; chain: number } {
+  const racks = chain(owner).devices.filter((d) => d.type === 'rack')
+  const rack = a.rack ? findDevice(owner, a.rack).device : (racks.find((r) => r.id === moving?.rack) ?? (racks.length === 1 ? racks[0] : null))
+  if (!rack) throw new Error(racks.length ? `Say which rack: ${racks.map((r) => short(r.id)).join(', ')}.` : 'There is no rack there. Add one first with add_effect, type "rack".')
+  if (rack.type !== 'rack') throw new Error(`${rack.type} is not a rack.`)
+  return { rack: rack.id, chain: a.chain || 1 }
+}
+
 function checkParams(type: Device['type'], params: Record<string, number | string> = {}): Record<string, number> {
   const out: Record<string, number> = {}
   for (const [id, value] of Object.entries(params)) {
@@ -80,7 +90,7 @@ function buildDevice(type: string, preset?: string, params?: Record<string, numb
   const kind = type as Device['type']
   let base: Record<string, number> = {}
   if (preset) {
-    const presets = kind === 'recorded' ? RECORDED.map((r, inst) => ({ name: r.name, params: { inst } })) : kind === 'drums' ? kits.map((name, kit) => ({ name, params: { kit } })) : presetsFor(kind)
+    const presets = kind === 'recorded' ? RECORDED.map((r, inst) => ({ name: r.name, params: { inst } })) : kind === 'drums' ? kits.map((name, kit) => ({ name, params: { kit } })) : kind === 'rack' ? RACK_PRESETS : presetsFor(kind)
     const found = presets.find((p) => p.name.toLowerCase() === preset.toLowerCase())
     if (!found) throw new Error(`No ${kind} preset "${preset}". There ${presets.length ? `is: ${presets.map((p) => p.name).join(', ')}` : 'are none'}.`)
     base = found.params
@@ -122,6 +132,7 @@ function describeDevice(d: Device) {
     id: short(d.id), type: d.type, ...(d.on ? {} : { on: false }),
     params: Object.fromEntries(def.params.flatMap((p) => (p.id in d.params ? [[p.id, p.options ? p.options[d.params[p.id]] : round(d.params[p.id], 3)]] : []))),
     ...(d.sidechainTrackId && { sidechain: project().tracks.find((t) => t.id === d.sidechainTrackId)?.name }),
+    ...(d.rack && { rack: short(d.rack), chain: d.chain ?? 1 }),
     ...(d.sampleName && { sample: d.sampleName }),
     ...(d.zones?.length && { layers: d.zones.map((z) => `${z.name}: ${pitchName(z.lo)}-${pitchName(z.hi)}, velocity ${round(z.velLo)}-${round(z.velHi)}, root ${pitchName(z.root)}`) }),
     ...(d.pads && Object.keys(d.pads).length && { pad_samples: Object.fromEntries(Object.entries(d.pads).map(([pitch, s]) => [Object.keys(PAD_NAMES).find((k) => PAD_NAMES[k] === Number(pitch)) ?? pitch, s.name])) }),
@@ -214,12 +225,12 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     if (a.device) {
       const def = deviceDef(a.device)
       if (!def) throw new Error(`No device "${a.device}".`)
-      return { type: def.type, about: def.hint, presets: presetsFor(def.type).map((p) => p.name), params: params(def.params) }
+      return { type: def.type, about: def.hint, presets: (def.type === 'rack' ? RACK_PRESETS : presetsFor(def.type)).map((p) => p.name), params: params(def.params) }
     }
     return {
       recorded_instruments: Object.fromEntries(RECORDED_GROUPS.map((g) => [g, RECORDED.filter((r) => r.group === g).map((r) => r.name)])), synth_presets: SYNTH_PRESETS.map((p) => p.name), wave_presets: WAVE_PRESETS.map((p) => p.name), kick_presets: KICK_PRESETS.map((p) => p.name), drum_kits: kits, drum_pads: Object.keys(PAD_NAMES),
       effects: Object.fromEntries(Object.values(EFFECT_DEFS).map((d) => [d.type, d.hint])),
-      effect_presets: EFFECT_PRESETS.map((p) => `${p.name} (${p.type})`),
+      effect_presets: [...EFFECT_PRESETS.map((p) => `${p.name} (${p.type})`), ...RACK_PRESETS.map((p) => `${p.name} (rack)`)],
       grooves: Object.keys(GROOVES),
       scales: Object.keys(SCALES),
       example_songs: [...EXAMPLE_SONGS.map((s) => `${s.name} (${s.genre})`), ...STYLES.map((s) => `${s.name} (techno)`)],
@@ -441,7 +452,17 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     const device = buildDevice(a.type, a.preset, a.params)
     if (isInstrument(device.type)) throw new Error(`${device.type} is an instrument. Use update_track.`)
     if (a.sidechain_track) device.sidechainTrackId = sidechainFrom(device, a.sidechain_track, owner)
+    if (a.rack || a.chain) {
+      if (device.type === 'rack') throw new Error("A rack can't go inside another rack.")
+      Object.assign(device, chainFrom(owner, a))
+    }
     project().addDevice(owner, device, a.position ? a.position - 1 : undefined)
+    if (device.type === 'rack' && a.preset) {
+      const name = RACK_PRESETS.find((p) => p.name.toLowerCase() === a.preset.toLowerCase())!.name
+      const inside = rackContents(name, device.id)
+      project().editDevices(owner, (list) => [...list, ...inside])
+      return { ...describeDevice(device), inside: inside.map(describeDevice) }
+    }
     if (owner !== 'master') setUi({ selectedTrackId: owner, detail: 'devices' })
     return describeDevice(device)
   },
@@ -449,6 +470,15 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
   set_device(a) {
     const { owner, device } = findDevice(a.track, a.device)
     const params = checkParams(device.type, a.params)
+    if (a.rack || a.chain !== undefined) {
+      if (isInstrument(device.type) || device.type === 'rack') throw new Error(`Only effects go in a chain, not ${device.type}.`)
+      const home = a.chain === 0 ? null : chainFrom(owner, a, device)
+      project().editDevices(owner, (list) => rehouse(list, device.id, home))
+    }
+    if (a.position) {
+      if (isInstrument(device.type)) throw new Error('The instrument always comes first.')
+      project().moveDevice(owner, device.id, a.position - 1)
+    }
     project().updateDevice(owner, device.id, {
       params: { ...device.params, ...params }, ...(a.on !== undefined && { on: a.on }),
       ...(a.sidechain_track !== undefined && { sidechainTrackId: a.sidechain_track ? sidechainFrom(device, a.sidechain_track, owner) : undefined }),
@@ -460,7 +490,7 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     const { owner, device } = findDevice(a.track, a.device)
     if (isInstrument(device.type)) throw new Error("A MIDI track needs its instrument. Swap it with update_track.")
     project().removeDevice(owner, device.id)
-    return `Removed ${device.type}.`
+    return `Removed ${device.type}${device.type === 'rack' ? ' and the effects in it' : ''}.`
   },
 
   automate(a) {

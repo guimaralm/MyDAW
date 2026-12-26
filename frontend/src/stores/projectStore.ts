@@ -1,3 +1,4 @@
+import { copyDevices, insertDevice, reorderDevice, withContents } from '../lib/racks'
 import { create } from 'zustand'
 import { temporal } from 'zundo'
 import { bufferCache } from '../audio-engine/bufferCache'
@@ -86,7 +87,10 @@ export interface ProjectState extends ProjectData {
   addSessionClip: (clip: SessionClip) => void
   removeSessionClip: (clipId: string) => void
 
+  /** `index` counts among its neighbours: the track's own effects, or those of its chain in a rack. */
   addDevice: (owner: DeviceOwner, device: Device, index?: number) => void
+  /** Rearrange a row of effects; see lib/racks. */
+  editDevices: (owner: DeviceOwner, change: (devices: Device[]) => Device[]) => void
   updateDevice: (owner: DeviceOwner, deviceId: string, patch: Partial<Device>) => void
   setParam: (owner: DeviceOwner, deviceId: string, param: string, value: number) => void
   removeDevice: (owner: DeviceOwner, deviceId: string) => void
@@ -123,7 +127,7 @@ function laneLike(source: Track, suffix: string): Track {
     soloed: source.soloed,
     armed: false,
     instrument: source.instrument && { ...source.instrument, id: uid() },
-    devices: source.devices.map((d) => ({ ...d, id: uid() })),
+    devices: copyDevices(source.devices, uid),
   }
 }
 
@@ -386,10 +390,7 @@ export const useProjectStore = create<ProjectState>()(
 
       addDevice: (owner, device, index) =>
         set((s) =>
-          updateDevices(s, owner, (list) => {
-            const at = index ?? list.length
-            return [...list.slice(0, at), device, ...list.slice(at)]
-          }),
+          updateDevices(s, owner, (list) => insertDevice(list, device, index)),
         ),
 
       updateDevice: (owner, deviceId, patch) =>
@@ -412,20 +413,20 @@ export const useProjectStore = create<ProjectState>()(
       },
 
       removeDevice: (owner, deviceId) =>
-        set((s) => ({
-          ...updateDevices(s, owner, (list) => list.filter((d) => d.id !== deviceId)),
-          automation: s.automation.filter((l) => !l.target.startsWith(`dev:${deviceId}:`)),
-        })),
+        set((s) => {
+          const list = owner === 'master' ? s.masterDevices : (s.tracks.find((t) => t.id === owner)?.devices ?? [])
+          const gone = withContents(list, deviceId)
+          return {
+            ...updateDevices(s, owner, (all) => all.filter((d) => !gone.includes(d.id))),
+            automation: s.automation.filter((l) => !gone.some((id) => l.target.startsWith(`dev:${id}:`))),
+          }
+        }),
+
+      editDevices: (owner, change) => set((s) => updateDevices(s, owner, change)),
 
       moveDevice: (owner, deviceId, toIndex) =>
         set((s) =>
-          updateDevices(s, owner, (list) => {
-            const device = list.find((d) => d.id === deviceId)
-            if (!device) return list
-            const rest = list.filter((d) => d.id !== deviceId)
-            rest.splice(toIndex, 0, device)
-            return rest
-          }),
+          updateDevices(s, owner, (list) => reorderDevice(list, deviceId, toIndex)),
         ),
 
       setAutomation: (trackId, target, points) =>

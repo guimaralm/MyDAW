@@ -8,14 +8,16 @@ import {
 } from '../../audio-engine/devices/params'
 import { makeDevice, presetsFor } from '../../audio-engine/devices/presets'
 import { computePeaks } from '../../audio-engine/waveformPeaks'
-import { placeDevice } from '../../lib/deviceActions'
+import { loadRackPreset, placeDevice } from '../../lib/deviceActions'
 import { droppedFiles, getDragDevice, hasFiles, isDroppable } from '../../lib/drag'
+import { CHAINS, RACK_PRESETS, chainOf, rehouse, wrapInRack } from '../../lib/racks'
 import { useAnimationFrame } from '../../lib/useAnimationFrame'
 import { useProjectStore } from '../../stores/projectStore'
 import { setUi } from '../../stores/uiStore'
 import type { Device, EffectType, Track } from '../../types/project'
 import { Icon } from '../ui/Icon'
 import { Knob } from '../ui/Knob'
+import { MiniButton } from '../ui/MiniButton'
 import { RECORDED } from '../../audio-engine/devices/recorded'
 import { Select } from '../ui/Select'
 import { EqGraph } from './EqGraph'
@@ -148,7 +150,7 @@ function DeviceReduction({ owner, id }: { owner: string; id: string }) {
 
 function DeviceCard({ device, owner, index, count }: { device: Device; owner: string; index: number; count: number }) {
   const def = deviceDef(device.type)
-  const { tracks, automation, updateDevice, setParam, removeDevice, moveDevice } = useProjectStore()
+  const { tracks, automation, updateDevice, setParam, removeDevice, moveDevice, editDevices } = useProjectStore()
   const instrument = isInstrument(device.type)
   const groups = [...new Set(def.params.map((p) => p.group ?? ''))]
   const lanes = new Set(automation.filter((l) => l.trackId === owner && l.points.length).map((l) => l.target))
@@ -199,7 +201,20 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
       data-device={device.type}
       className={`flex h-full shrink-0 flex-col rounded-xl border border-[var(--border)] bg-[var(--bg-raised)] ${device.on ? '' : 'opacity-50'}`}
     >
-      <header className="flex h-8 shrink-0 items-center gap-2 rounded-t-xl px-2.5">
+      <header
+        className="flex h-8 shrink-0 items-center gap-2 rounded-t-xl px-2.5"
+        onContextMenu={(e) => {
+          if (instrument || device.type === 'rack') return
+          e.preventDefault()
+          const { rack } = device
+          setUi({ menu: { x: e.clientX, y: e.clientY, items: rack
+            ? [
+                ...CHAINS.filter((n) => n !== (device.chain ?? 1)).map((chain) => ({ label: `Move to chain ${chain}`, onClick: () => editDevices(owner, (list) => rehouse(list, device.id, { rack, chain })) })),
+                { label: 'Take out of the rack', onClick: () => editDevices(owner, (list) => rehouse(list, device.id, null)) },
+              ]
+            : [{ label: 'Run in parallel', onClick: () => editDevices(owner, (list) => wrapInRack(list, device.id)) }] } })
+        }}
+      >
         <button
           type="button"
           role="switch"
@@ -210,7 +225,7 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
           className="h-2.5 w-2.5 rounded-full border border-[var(--border-strong)]"
           style={{ background: device.on ? 'var(--accent)' : 'transparent' }}
         />
-        <h3 className="whitespace-nowrap text-[11px] font-semibold" title={def.hint}>{def.name}</h3>
+        <h3 className="whitespace-nowrap text-[11px] font-semibold" title={instrument ? def.hint : `${def.hint}. Right-click to run it in parallel`}>{def.name}</h3>
         {presets.length > 0 && (
           <Select
             value=""
@@ -269,10 +284,93 @@ function DeviceCard({ device, owner, index, count }: { device: Device; owner: st
   )
 }
 
+const EFFECT_OPTIONS = Object.values(EFFECT_DEFS).map((d) => ({ value: d.type as string, label: d.name }))
+
+/** Side-by-side chains: pick one on the left to see and change its effects. */
+function RackCard({ device, owner, devices, index, count }: { device: Device; owner: string; devices: Device[]; index: number; count: number }) {
+  const { setParam, updateDevice, addDevice, removeDevice, moveDevice, automation } = useProjectStore()
+  const [open, setOpen] = useState(1)
+  const inside = chainOf(devices, device.id, open)
+  const def = deviceDef('rack')
+  const add = (type: EffectType, params: Record<string, number> = {}, chain = open) => {
+    if (type === 'rack') return
+    addDevice(owner, { ...makeDevice(type, params), rack: device.id, chain })
+    setOpen(chain)
+  }
+  const drop = (chain: number) => ({
+    onDragOver: (e: React.DragEvent) => isDroppable(e) && !hasFiles(e) && (e.preventDefault(), e.stopPropagation()),
+    onDrop: (e: React.DragEvent) => {
+      const d = getDragDevice(e)
+      if (!d || isInstrument(d.type)) return
+      e.preventDefault()
+      e.stopPropagation()
+      add(d.type as EffectType, d.params, chain)
+    },
+  })
+  const knob = (id: string, label?: string) => {
+    const p = def.params.find((x) => x.id === id)!
+    return (
+      <Knob
+        def={label ? { ...p, label } : p} value={paramValue(device, id)} onChange={(v) => setParam(owner, device.id, id, v)}
+        automated={automation.some((l) => l.trackId === owner && l.target === `dev:${device.id}:${id}` && l.points.length > 0)}
+        onContextMenu={(e) => {
+          e.preventDefault()
+          setUi({ menu: { x: e.clientX, y: e.clientY, items: [
+            { label: 'Reset', onClick: () => setParam(owner, device.id, id, p.def) },
+            ...(owner === 'master' ? [] : [{ label: 'Show automation', onClick: () => setUi((s) => ({ view: 'arrangement' as const, automationOpen: { ...s.automationOpen, [owner]: `dev:${device.id}:${id}` } })) }]),
+          ] } })
+        }}
+      />
+    )
+  }
+  return (
+    <section data-device="rack" className={`flex h-full shrink-0 flex-col rounded-xl border border-[var(--border-strong)] bg-[var(--bg-panel)] ${device.on ? '' : 'opacity-50'}`}>
+      <header className="flex h-8 shrink-0 items-center gap-2 px-2.5">
+        <button type="button" role="switch" aria-checked={device.on} aria-label="Parallel Rack on" title={device.on ? 'Turn off' : 'Turn on'} onClick={() => updateDevice(owner, device.id, { on: !device.on })} className="h-2.5 w-2.5 rounded-full border border-[var(--border-strong)]" style={{ background: device.on ? 'var(--accent)' : 'transparent' }} />
+        <h3 className="whitespace-nowrap text-[11px] font-semibold" title={def.hint}>{def.name}</h3>
+        <Select value="" title="Load a preset" className="ml-1 h-6 max-w-[100px]" options={[{ value: '', label: 'Presets' }, ...RACK_PRESETS.map((p) => ({ value: p.name, label: p.name }))]} onChange={(name) => { if (name) { loadRackPreset(owner, device.id, name); setOpen(1) } }} />
+        <div className="ml-auto flex items-center text-[11px] text-[var(--text-faint)]">
+          {index > 0 && <button type="button" aria-label="Move left" title="Move left" className="px-1 hover:text-[var(--text)]" onClick={() => moveDevice(owner, device.id, index - 1)}>‹</button>}
+          {index < count - 1 && <button type="button" aria-label="Move right" title="Move right" className="px-1 hover:text-[var(--text)]" onClick={() => moveDevice(owner, device.id, index + 1)}>›</button>}
+          <button type="button" aria-label="Remove Parallel Rack" title="Remove, with the effects inside" className="px-1 hover:text-[var(--danger)]" onClick={() => removeDevice(owner, device.id)}><Icon name="close" size={12} /></button>
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1 gap-2 p-2 pt-0">
+        <div className="flex w-[196px] shrink-0 flex-col gap-1 overflow-y-auto">
+          {CHAINS.map((n) => {
+            const row = chainOf(devices, device.id, n)
+            const muted = paramValue(device, `mute${n}`) > 0
+            return (
+              <div key={n} data-chain={n} {...drop(n)} className={`flex min-h-7 flex-1 items-center gap-1 rounded-md pr-1.5 ${open === n ? 'bg-[var(--bg-raised-hover)]' : 'bg-[var(--bg-raised)]'}`}>
+                <button type="button" aria-pressed={open === n} onClick={() => setOpen(n)} title={row.length ? row.map((d) => deviceDef(d.type).name).join(' → ') : 'Empty: makes no sound'} className="flex h-full min-w-0 flex-1 items-center gap-2 pl-2 text-left text-[11px]">
+                  <span className="text-[var(--text-faint)]">{n}</span>
+                  <span className={`truncate ${row.length && !muted ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}>{row.length ? row.map((d) => deviceDef(d.type).name).join(', ') : 'Empty'}</span>
+                </button>
+                {row.length > 0 && <MiniButton on={muted} title={`Mute chain ${n}`} onClick={() => setParam(owner, device.id, `mute${n}`, muted ? 0 : 1)}>M</MiniButton>}
+              </div>
+            )
+          })}
+        </div>
+        <div className="grid shrink-0 grid-cols-2 content-start justify-items-center gap-x-1 gap-y-1.5">
+          {knob(`vol${open}`, `Chain ${open}`)}{knob(`pan${open}`)}{knob('dry')}{knob('out')}
+        </div>
+        <div {...drop(open)} data-testid="rack-chain" className="flex min-h-0 gap-2">
+          {inside.map((d, i) => <DeviceCard key={d.id} device={d} owner={owner} index={i} count={inside.length} />)}
+          <div className="flex w-[130px] shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-strong)] px-2 text-center text-[11px] text-[var(--text-faint)]">
+            Chain {open}
+            <Select value="" title={`Add an effect to chain ${open}`} className="w-full" options={[{ value: '', label: '+ Add effect' }, ...EFFECT_OPTIONS.filter((o) => o.value !== 'rack')]} onChange={(type) => type && add(type as EffectType)} />
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function DeviceChain({ track }: { track: Track | null }) {
   const { masterDevices, addDevice } = useProjectStore()
   const owner = track?.id ?? 'master'
   const devices = track?.devices ?? masterDevices
+  const row = chainOf(devices)
   return (
     <div
       data-testid="device-chain"
@@ -288,13 +386,14 @@ export function DeviceChain({ track }: { track: Track | null }) {
       }}
     >
       {track?.instrument && <DeviceCard key={track.instrument.id} device={track.instrument} owner={owner} index={0} count={0} />}
-      {devices.map((d, i) => <DeviceCard key={d.id} device={d} owner={owner} index={i} count={devices.length} />)}
+      {row.map((d, i) => (d.type === 'rack' ? <RackCard key={d.id} device={d} owner={owner} devices={devices} index={i} count={row.length} /> : <DeviceCard key={d.id} device={d} owner={owner} index={i} count={row.length} />))}
       <div className="flex w-[150px] shrink-0 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border-strong)] px-3 text-center text-[11px] text-[var(--text-faint)]">
         Drop effects here
         <Select
           value=""
           title="Add an effect"
-          options={[{ value: '', label: '+ Add effect' }, ...Object.values(EFFECT_DEFS).map((d) => ({ value: d.type as string, label: d.name }))]}
+          className="w-full"
+          options={[{ value: '', label: '+ Add effect' }, ...EFFECT_OPTIONS]}
           onChange={(type) => type && addDevice(owner, makeDevice(type as EffectType))}
         />
       </div>

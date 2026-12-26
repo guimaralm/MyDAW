@@ -1,6 +1,7 @@
 import { loadInstrument } from '../actions'
 import { makeDevice } from '../audio-engine/devices/presets'
 import { isInstrument } from '../audio-engine/devices/params'
+import { RACK_PRESETS, rackContents, withContents } from './racks'
 import { useProjectStore } from '../stores/projectStore'
 import { setUi, toast } from '../stores/uiStore'
 import type { DragDevice } from './drag'
@@ -24,4 +25,14 @@ export function placeDevice(d: DragDevice, trackId: string | null): void {
   }
   store.addDevice(trackId, device)
   setUi({ selectedTrackId: trackId, detail: 'devices' })
+}
+
+/** Fill a rack from a preset, replacing what is in it. */
+export function loadRackPreset(owner: string, rackId: string, name: string): void {
+  const preset = RACK_PRESETS.find((p) => p.name === name)
+  if (!preset) return
+  useProjectStore.getState().editDevices(owner, (list) => {
+    const old = withContents(list, rackId).slice(1)
+    return [...list.filter((d) => !old.includes(d.id)).map((d) => (d.id === rackId ? { ...d, params: { ...preset.params } } : d)), ...rackContents(name, rackId)]
+  })
 }

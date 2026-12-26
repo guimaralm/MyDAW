@@ -1,3 +1,4 @@
+import { chainOf } from '../lib/racks'
 import type { AutomationLane, Device, ProjectData, Track } from '../types/project'
 import { createEffect, type EffectNode } from './devices/effects'
 import { createInstrument, glideTo, type InstrumentNode } from './devices/instruments'
@@ -37,7 +38,7 @@ class DeviceChain {
 
   /** Seconds the effects that are on hold the sound back. */
   latencyOf(devices: Device[]): number {
-    return devices.reduce((sum, d) => sum + (d.on ? (this.nodes.get(d.id)?.node.latency ?? 0) : 0), 0)
+    return this.rowLatency(devices, chainOf(devices))
   }
 
   get(id: string): EffectNode | undefined {
@@ -68,19 +69,51 @@ class DeviceChain {
         if (!isAutomated(`dev:${d.id}:${def.id}`)) this.set(d.id, def.id, paramValue(d, def.id), when)
       }
     }
-    const active = devices.filter((d) => d.on)
-    const shape = active.map((d) => d.id).join()
+    this.align(devices)
+    const shape = devices.map((d) => `${d.id}${d.on ? '' : '-'}${d.rack ? `>${d.rack}/${d.chain}` : ''}`).join()
     if (shape === this.shape) return
     this.shape = shape
     this.input.disconnect()
-    for (const { node } of this.nodes.values()) node.output.disconnect()
-    let prev: AudioNode = this.input
-    for (const d of active) {
+    for (const { node } of this.nodes.values()) {
+      node.output.disconnect()
+      node.rack?.split.disconnect()
+    }
+    this.wire(devices, this.input, chainOf(devices), this.output)
+  }
+
+  private wire(all: Device[], from: AudioNode, row: Device[], to: AudioNode): void {
+    let prev = from
+    for (const d of row) {
+      if (!d.on) continue
       const { node } = this.nodes.get(d.id)!
       prev.connect(node.input)
       prev = node.output
+      if (!node.rack) continue
+      const { split, ends } = node.rack
+      ends.forEach((end, i) => {
+        const inside = chainOf(all, d.id, i + 1)
+        // An empty chain is not in use; one whose effects are all off lets the sound through.
+        if (inside.length) this.wire(all, split, inside, end)
+      })
     }
-    prev.connect(this.output)
+    prev.connect(to)
+  }
+
+  /** Within each rack, everything waits for its slowest chain. */
+  private align(devices: Device[]): void {
+    for (const d of devices) {
+      const rack = this.nodes.get(d.id)?.node.rack
+      if (!rack) continue
+      const late = rack.ends.map((_, i) => this.rowLatency(devices, chainOf(devices, d.id, i + 1)))
+      const slowest = Math.max(...late)
+      rack.align(slowest, late.map((own) => slowest - own))
+    }
+  }
+  private rowLatency(all: Device[], row: Device[]): number {
+    return row.reduce((sum, d) => {
+      const node = d.on ? this.nodes.get(d.id)?.node : undefined
+      return sum + (node?.rack ? Math.max(...node.rack.ends.map((_, i) => this.rowLatency(all, chainOf(all, d.id, i + 1)))) : (node?.latency ?? 0))
+    }, 0)
   }
 
   /** Point each compressor's key input at the right source; done after all channels exist. */
