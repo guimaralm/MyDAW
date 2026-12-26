@@ -68,6 +68,8 @@ export interface Track {
   /** Overrides the colour derived from the stem name. */
   color?: string
   armed: boolean
+  /** This audio track stands in for another, frozen one: its id. */
+  freezes?: string
   instrument?: Device
   devices: Device[]
   /** Post-fader send level per return track id, linear. */
@@ -83,6 +85,12 @@ export interface Note {
   length: number
   /** 0..1 */
   velocity: number
+  /** How likely it is to play each time round, 0..1. Always, when absent. */
+  chance?: number
+  /** Pitch along the note, in semitones, at beats from its start. Straight lines between. */
+  bend?: { at: number; semitones: number }[]
+  /** Instrument parameters set differently for this note only. */
+  locks?: Record<string, number>
 }
 
 /** MIDI content repeats every `lengthBeats`, so a clip longer than its content loops. */
@@ -91,6 +99,8 @@ export interface MidiContent {
   lengthBeats: number
   /** Which content beat plays at the clip's left edge. */
   offsetBeats: number
+  /** Played a little differently every time round: velocity as a share, timing in milliseconds. */
+  vary?: { velocity?: number; timing?: number }
 }
 
 export interface Clip {
@@ -140,6 +150,8 @@ export interface AutomationPoint {
   t: number
   /** In the parameter's own unit. */
   v: number
+  /** How the line to the next point bends: 0 straight, 1 slow then fast, -1 fast then slow. */
+  curve?: number
 }
 
 export interface AutomationLane {

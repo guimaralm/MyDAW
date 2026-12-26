@@ -44,6 +44,9 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
   const [picked, setSelected] = useState<Set<string>>(new Set())
   const [marquee, setMarquee] = useState<Rect | null>(null)
   const [zoom, setZoom] = useState(1)
+  /** What the bars at the bottom show. */
+  const [lane, setLane] = useState<'velocity' | 'chance'>('velocity')
+  const laneValue = (n: Note) => (lane === 'chance' ? (n.chance ?? 1) : n.velocity)
   const [width, setWidth] = useState(900)
   const scrollRef = useRef<HTMLDivElement>(null)
   const headRef = useRef<HTMLDivElement>(null)
@@ -207,11 +210,12 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
     let current = midi.notes
     const apply = (ev: { clientX: number; clientY: number }) => {
       const beat = at(ev).beat
-      const velocity = clamp(1 - (ev.clientY - box.top - 4) / (VEL_H - 8), 0.05, 1)
+      const value = clamp(1 - (ev.clientY - box.top - 4) / (VEL_H - 8), 0.05, 1)
+      const patch = lane === 'chance' ? { chance: value > 0.97 ? undefined : value } : { velocity: value }
       const near = midi.notes.filter((n) => Math.abs(n.start - beat) * ppb < 7)
       const picked = near.some((n) => selected.has(n.id)) ? near.filter((n) => selected.has(n.id)) : near
       const ids = new Set(picked.map((n) => n.id))
-      current = current.map((n) => (ids.has(n.id) ? { ...n, velocity } : n))
+      current = current.map((n) => (ids.has(n.id) ? { ...n, ...patch } : n))
       setDraft(current)
     }
     apply(e)
@@ -327,12 +331,13 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
                   e.preventDefault()
                   commit(midi.notes.filter((m) => m.id !== n.id))
                 }}
-                title={`${isDrums ? (PADS.find((p) => p.pitch === n.pitch)?.name ?? noteName(n.pitch)) : noteName(n.pitch)} · velocity ${Math.round(n.velocity * 127)} — double-click to delete`}
+                title={`${isDrums ? (PADS.find((p) => p.pitch === n.pitch)?.name ?? noteName(n.pitch)) : noteName(n.pitch)} · velocity ${Math.round(n.velocity * 127)}${n.chance !== undefined ? ` · plays ${Math.round(n.chance * 100)}% of the time` : ''}${n.bend?.length ? ' · bends' : ''}${n.locks ? ` · own ${Object.keys(n.locks).join(', ')}` : ''} — double-click to delete`}
                 className={`absolute cursor-grab overflow-hidden rounded-[2px] border text-[9px] leading-[11px] text-black/80 ${
                   selected.has(n.id) ? 'z-10 border-white' : 'border-black/50'
                 } ${n.start >= midi.lengthBeats ? 'opacity-30' : ''}`}
                 style={{
                   left: n.start * ppb, top: (TOP - n.pitch) * ROW_H, height: ROW_H - 1, width: Math.max(4, n.length * ppb - 1),
+                  ...(n.chance !== undefined && { borderStyle: 'dashed', borderColor: '#fff9' }),
                   background: `color-mix(in srgb, ${selected.has(n.id) ? '#fff' : tone} ${45 + n.velocity * 55}%, #111)`,
                 }}
               >
@@ -363,15 +368,23 @@ export function PianoRoll({ clip, track }: { clip: Clip; track: Track }) {
             className="sticky bottom-0 z-20 cursor-ns-resize border-t border-[var(--border-strong)] bg-[var(--bg-panel)]"
             style={{ height: VEL_H }}
             onPointerDown={dragVelocity}
-            title="Velocity: drag the bars"
+            title={lane === 'chance' ? 'How likely each note is to play: drag the bars' : 'Velocity: drag the bars'}
           >
             {notes.map((n) => (
-              <div key={n.id} className="pointer-events-none absolute bottom-0" style={{ left: KEY_W + n.start * ppb, height: 4 + n.velocity * (VEL_H - 10) }}>
+              <div key={n.id} className="pointer-events-none absolute bottom-0" style={{ left: KEY_W + n.start * ppb, height: 4 + laneValue(n) * (VEL_H - 10) }}>
                 <div className="absolute -left-[3px] top-0 h-[7px] w-[7px] rounded-full" style={{ background: selected.has(n.id) ? '#fff' : tone }} />
                 <div className="h-full w-px" style={{ background: selected.has(n.id) ? '#fff' : tone }} />
               </div>
             ))}
-            <span className="sticky left-1 top-1 text-[9px] text-[var(--text-faint)]">Velocity</span>
+            <button
+              type="button"
+              title="Switch between velocity and chance"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => setLane(lane === 'chance' ? 'velocity' : 'chance')}
+              className="sticky left-1 top-1 cursor-pointer text-[9px] text-[var(--text-dim)] hover:text-[var(--text)]"
+            >
+              {lane === 'chance' ? 'Chance' : 'Velocity'} ⇅
+            </button>
           </div>
           <div ref={headRef} className="pointer-events-none absolute left-0 top-0 z-[25] hidden h-full w-px bg-white/90" />
         </div>

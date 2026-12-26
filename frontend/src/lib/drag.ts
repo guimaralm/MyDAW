@@ -1,5 +1,6 @@
 import { toast } from '../stores/uiStore'
 import { downloadSound } from './onlineSounds'
+import { sampleFile } from './samples'
 import type { EffectType, InstrumentType } from '../types/project'
 
 /** Follow the pointer from a pointerdown until it is released. */
@@ -34,17 +35,19 @@ export const getDragDevice = (e: React.DragEvent): DragDevice | null => {
 
 /** A sound from the online search, on its way to a track or a pad. */
 const SOUND_MIME = 'application/x-mydaw-sound'
-export const setDragSound = (e: React.DragEvent, sound: { url: string; name: string }): void => {
+type DragSound = { url: string; name: string } | { sample: string }
+export const setDragSound = (e: React.DragEvent, sound: DragSound): void => {
   e.dataTransfer.setData(SOUND_MIME, JSON.stringify(sound))
   e.dataTransfer.effectAllowed = 'copy'
 }
-/** Files dropped from the computer, or the online sound being dragged. Call it during the drop event. */
+/** Files dropped from the computer, or the library or online sound being dragged. Call it during the drop event. */
 export async function droppedFiles(e: React.DragEvent): Promise<File[]> {
   const files = Array.from(e.dataTransfer.files)
   const raw = e.dataTransfer.getData(SOUND_MIME)
   if (!raw) return files
   try {
-    return [await downloadSound(JSON.parse(raw) as { url: string; name: string })]
+    const sound = JSON.parse(raw) as DragSound
+    return [await ('sample' in sound ? sampleFile(sound.sample) : downloadSound(sound))]
   } catch (error) {
     toast((error as Error).message, true)
     return []

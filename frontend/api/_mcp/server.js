@@ -12,6 +12,9 @@ Working well:
 - Bass, chords and melody should agree on the harmony. Plan the progression before writing parts.
 - Listen to your work: render_preview after shaping a sound, render_master after mixing. If you cannot hear audio, read the spectrogram and the measurements. Fix what is wrong and listen again.
 - analyze_mix on 4 to 8 bars of the fullest section gives numbers for every track. As a start, let the kick lead, the bass sit 3 to 6 LUFS under it, and everything else lower.
+- Sound design: the wave and kick instruments go far beyond presets; list_sounds with device shows every knob. search_samples has breaks, impacts, textures and kicks; source "online" finds real voices and field recordings.
+- Resample to make sounds nobody else has: write a part, resample_range, reverse_audio or stretch_audio or slice_audio, then load_sample as an instrument and play it.
+- Loops feel alive with shape_notes: groove, chance, locks and small differences every time.
 - For a whole arrangement use batch. To be sure you are still in the same song, pass project_id from get_project.
 - Duck bass and pads from the kick with a compressor and sidechain_track.
 - Say briefly what you changed, and offer to play it with transport.
@@ -22,7 +25,7 @@ Working well:
  * They differ only in how `send` gets a command to the open tab.
  */
 export function createServer(send, { without = [], publish } = {}) {
-  const server = new McpServer({ name: 'mydaw', title: 'MyDAW', version: '0.2.0' }, { instructions: INSTRUCTIONS })
+  const server = new McpServer({ name: 'mydaw', title: 'MyDAW', version: '0.3.0' }, { instructions: INSTRUCTIONS })
   for (const [name, tool] of Object.entries(TOOLS)) {
     if (without.includes(name)) continue
     server.registerTool(name, { title: tool.title, description: tool.description, inputSchema: { ...tool.input, project_id }, annotations: { title: tool.title, ...tool.annotations } }, async (args) => {

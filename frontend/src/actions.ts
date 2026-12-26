@@ -468,6 +468,30 @@ export async function enableWarp(clipId: string): Promise<void> {
   }
 }
 
+/** Play a track from a recording of itself, so its instrument and effects can rest. */
+export async function freezeTrack(trackId: string): Promise<void> {
+  const s = project()
+  const track = s.tracks.find((t) => t.id === trackId)
+  if (!track || s.tracks.some((t) => t.freezes === trackId)) return
+  const buffer = await renderMix(projectData(s), masteringSettings(), { soloTrackId: trackId, dry: true })
+  const bufferId = uid()
+  bufferCache.set(bufferId, buffer)
+  const stand = makeTrack('audio', `${track.name} (frozen)`, { color: track.color, freezes: trackId, muted: track.muted })
+  project().edit((p) => {
+    const at = p.tracks.findIndex((t) => t.id === trackId) + 1
+    const tracks = p.tracks.map((t) => (t.id === trackId ? { ...t, muted: true } : t))
+    return { tracks: [...tracks.slice(0, at), stand, ...tracks.slice(at)], clips: [...p.clips, makeAudioClip(stand.id, bufferId, 0, buffer.duration, { name: stand.name })] }
+  })
+}
+export function unfreezeTrack(trackId: string): void {
+  const stand = project().tracks.find((t) => t.freezes === trackId)
+  if (!stand) return
+  project().edit((p) => ({
+    tracks: p.tracks.filter((t) => t.id !== stand.id).map((t) => (t.id === trackId ? { ...t, muted: stand.muted } : t)),
+    clips: p.clips.filter((c) => c.trackId !== stand.id), automation: p.automation.filter((l) => l.trackId !== stand.id),
+  }))
+}
+
 export async function bounceTrack(trackId: string): Promise<void> {
   const s = project()
   const track = s.tracks.find((t) => t.id === trackId)

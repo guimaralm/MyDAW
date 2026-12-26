@@ -14,12 +14,29 @@ export interface Voice {
   kill(when: number): void
 }
 
+/** What one note does differently from the rest. */
+export interface NoteOwn {
+  /** Parameters for this note only. */
+  locks?: Record<string, number>
+  /** Seconds from its start, and semitones. */
+  bend?: [number, number][]
+}
+export const withLocks = (device: Device, own?: NoteOwn): Device => (own?.locks ? { ...device, params: { ...device.params, ...own.locks } } : device)
+/** Draw a note's bend on a parameter; `scale` is what one semitone is worth there. */
+export function drawBend(param: AudioParam | undefined, own: NoteOwn | undefined, when: number, scale = 100, base = 0): void {
+  if (!param || !own?.bend?.length) return
+  own.bend.forEach(([t, semitones], i) => {
+    if (i === 0) param.setValueAtTime(base + semitones * scale, when)
+    param.linearRampToValueAtTime(base + semitones * scale, when + Math.max(t, i ? 0.001 : 0))
+  })
+}
+
 export interface InstrumentNode {
   output: GainNode
   update(device: Device): void
   set(param: string, value: number, when: number): void
   setBpm?(bpm: number, when: number): void
-  noteOn(pitch: number, velocity: number, when: number): Voice
+  noteOn(pitch: number, velocity: number, when: number, own?: NoteOwn): Voice
   dispose(): void
 }
 
@@ -116,8 +133,8 @@ function createSynth(ctx: BaseAudioContext, initial: Device): InstrumentNode {
       else if (param === 'lfoCut') glideTo(lfoCut.gain, value * 100, when)
       else if (param === 'vol') glideTo(output.gain, dbToLin(value), when)
     },
-    noteOn(pitch, velocity, when) {
-      const p = (id: string) => live.get(id) ?? paramValue(device, id)
+    noteOn(pitch, velocity, when, own) {
+      const p = (id: string) => own?.locks?.[id] ?? live.get(id) ?? paramValue(device, id)
       const mono = p('mono') === 1
       const glide = p('glide')
       const glideFrom = mono && glide > 0 && last ? last.pitch : null
@@ -129,9 +146,11 @@ function createSynth(ctx: BaseAudioContext, initial: Device): InstrumentNode {
       const filter = ctx.createBiquadFilter()
       filter.type = 'lowpass'
       filter.frequency.value = REF_HZ
-      filter.Q.value = 0
-      cutoff.connect(filter.detune)
-      resonance.connect(filter.Q)
+      // A note with its own cutoff doesn't listen to the shared one.
+      const shared = [...(own?.locks?.cutoff === undefined ? [[cutoff, filter.detune] as const] : []), ...(own?.locks?.res === undefined ? [[resonance, filter.Q] as const] : [])]
+      filter.detune.value = own?.locks?.cutoff === undefined ? 0 : toCents(own.locks.cutoff)
+      filter.Q.value = own?.locks?.res ?? 0
+      for (const [from, to] of shared) from.connect(to)
       lfoCut.connect(filter.detune)
       filter.connect(amp).connect(gate).connect(output)
 
@@ -152,6 +171,7 @@ function createSynth(ctx: BaseAudioContext, initial: Device): InstrumentNode {
           o.frequency.exponentialRampToValueAtTime(f, when + glide)
         }
         o.detune.value = cents
+        drawBend(o.detune, own, when, 100, cents)
         lfoPitch.connect(o.detune)
         o.connect(dest)
         o.start(when)
@@ -194,8 +214,7 @@ function createSynth(ctx: BaseAudioContext, initial: Device): InstrumentNode {
 
       const stopAll = (t: number) => sources.forEach((s) => s.stop(t))
       sources[0].onended = () => {
-        cutoff.disconnect(filter.detune)
-        resonance.disconnect(filter.Q)
+        for (const [from, to] of shared) from.disconnect(to)
         lfoCut.disconnect(filter.detune)
         for (const s of sources) if (s instanceof OscillatorNode) lfoPitch.disconnect(s.detune)
         gate.disconnect()
@@ -254,25 +273,27 @@ function createDrums(ctx: BaseAudioContext, initial: Device): InstrumentNode {
     set(param, value, when) {
       if (param === 'vol') glideTo(output.gain, dbToLin(value), when)
     },
-    noteOn(pitch, velocity, when) {
+    noteOn(pitch, velocity, when, own) {
+      const pad = (id: string) => own?.locks?.[id] ?? padValue(device, pitch, id)
       const sample = device.pads?.[pitch]
-      const own = sample && bufferCache.get(sample.bufferId)
-      const hit = own ? { buffer: own, gain: 1 } : sound(pitch)
+      const loaded = sample && bufferCache.get(sample.bufferId)
+      const hit = loaded ? { buffer: loaded, gain: 1 } : sound(pitch)
       if (!hit) return SILENT
       const { buffer } = hit
 
       const source = ctx.createBufferSource()
       source.buffer = buffer
-      const rate = Math.pow(2, padValue(device, pitch, 'tune') / 12)
+      const rate = Math.pow(2, pad('tune') / 12)
       source.playbackRate.value = rate
+      drawBend(source.detune, own, when)
       const gain = ctx.createGain()
-      const level = hit.gain * velocity * velocity * dbToLin(padValue(device, pitch, 'vol'))
+      const level = hit.gain * velocity * velocity * dbToLin(pad('vol'))
       gain.gain.setValueAtTime(level, when)
       const length = buffer.duration / rate
-      const decay = padValue(device, pitch, 'decay')
+      const decay = pad('decay')
       if (decay < 1) gain.gain.setTargetAtTime(0, when + 0.005, Math.max(0.004, (length * decay) / 4))
       const pan = ctx.createStereoPanner()
-      pan.pan.value = padValue(device, pitch, 'pan')
+      pan.pan.value = pad('pan')
       source.connect(gain).connect(pan).connect(output)
       source.start(when)
       source.onended = () => pan.disconnect()
@@ -332,8 +353,8 @@ function createSampler(ctx: BaseAudioContext, initial: Device): InstrumentNode {
       else if (param === 'res') glideTo(filter.Q, value, when)
       else if (param === 'vol') glideTo(output.gain, dbToLin(value), when)
     },
-    noteOn(pitch, velocity, when) {
-      const p = (id: string) => paramValue(device, id)
+    noteOn(pitch, velocity, when, own) {
+      const p = (id: string) => own?.locks?.[id] ?? paramValue(device, id)
       count++
       const zone = pickZone(device.zones, pitch, velocity, turns)
       const id = zone?.bufferId ?? device.bufferId
@@ -359,7 +380,7 @@ function createSampler(ctx: BaseAudioContext, initial: Device): InstrumentNode {
         const stretch = play === 1
         return workletVoice(ctx, 'grain-voice', {
           sample, begin: start * original.sampleRate, end: end * original.sampleRate, reverse, rate, velocity, seed: count * 7 + pitch, loop: mode === 2, oneShot: mode === 0,
-          speed: p('speed'), size: p('grain'), density: stretch ? 2 : p('density'), spray: stretch ? 0.02 : p('spray'), width: stretch ? 0 : p('gwidth'), a: p('a'), d: p('d'), s: p('s'), r: p('r'),
+          bend: own?.bend, speed: p('speed'), size: p('grain'), density: stretch ? 2 : p('density'), spray: stretch ? 0.02 : p('spray'), width: stretch ? 0 : p('gwidth'), a: p('a'), d: p('d'), s: p('s'), r: p('r'),
         }, when, filter)
       }
 
@@ -376,6 +397,7 @@ function createSampler(ctx: BaseAudioContext, initial: Device): InstrumentNode {
       const source = ctx.createBufferSource()
       source.buffer = buffer
       source.playbackRate.value = rate
+      drawBend(source.detune, own, when)
       const amp = ctx.createGain()
       amp.gain.value = 0
       const env = new Envelope(amp.gain, when, velocity, p('a'), p('d'), p('s'), p('r'))
@@ -427,11 +449,12 @@ function createRecorded(ctx: BaseAudioContext, initial: Device): InstrumentNode 
   }
   fetchIt()
 
-  function play(region: Region, buffer: AudioBuffer, pitch: number, level: number, bright: number, when: number): Voice {
+  function play(region: Region, buffer: AudioBuffer, pitch: number, level: number, bright: number, when: number, own?: NoteOwn): Voice {
     const [bankAttack, hold, decay, sustain, release] = region.env
     const source = ctx.createBufferSource()
     source.buffer = buffer
     source.playbackRate.value = Math.pow(2, (pitch - region.root) / 12)
+    drawBend(source.detune, own, when)
     if (region.loop) {
       source.loop = true
       source.loopStart = region.loop[0]
@@ -485,7 +508,7 @@ function createRecorded(ctx: BaseAudioContext, initial: Device): InstrumentNode 
       if (param === 'tone') glideTo(tone.frequency, value, when)
       else if (param === 'vol') glideTo(output.gain, dbToLin(value), when)
     },
-    noteOn(pitch, velocity, when) {
+    noteOn(pitch, velocity, when, own) {
       const sound = chosen()
       const bank = sound && recorded.get(sound.file)
       if (!bank) return SILENT
@@ -494,7 +517,7 @@ function createRecorded(ctx: BaseAudioContext, initial: Device): InstrumentNode 
       const v = 0.8 + (velocity - 0.8) * paramValue(device, 'dyn')
       const level = (v * v * 0.75 + v * 0.25) * dbToLin(trim)
       const bright = Math.pow(2, -2 * (1 - v))
-      const voices = regionsFor(bank, pitch, v).map((r) => play(r, bank.buffers[r.s], pitch, level, bright, when))
+      const voices = regionsFor(bank, pitch, v).map((r) => play(r, bank.buffers[r.s], pitch, level, bright, when, own))
       return { release: (t) => voices.forEach((x) => x.release(t)), kill: (t) => voices.forEach((x) => x.kill(t)) }
     },
     dispose() {

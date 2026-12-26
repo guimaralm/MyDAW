@@ -1,9 +1,9 @@
 import { memo } from 'react'
-import { bounceTrack } from '../../actions'
+import { bounceTrack, freezeTrack, unfreezeTrack } from '../../actions'
 import { automationTargets, faderToNorm, formatDb, normToFader } from '../../lib/automationTargets'
 import { TRACK_COLORS, describeTrack, trackTone } from '../../lib/stemColors'
 import { projectData, startCoalescedDrag, useProjectStore } from '../../stores/projectStore'
-import { setUi, useUiStore, type MenuItem } from '../../stores/uiStore'
+import { setUi, toast, useUiStore, type MenuItem } from '../../stores/uiStore'
 import type { Track } from '../../types/project'
 import { EditableText } from '../ui/EditableText'
 import { Icon } from '../ui/Icon'
@@ -22,6 +22,9 @@ export function trackMenu(track: Track): MenuItem[] {
       { label: 'Move up', onClick: () => s.moveTrack(track.id, index - 1) },
       { label: 'Move down', onClick: () => s.moveTrack(track.id, index + 1) },
       { label: 'Bounce to audio', onClick: () => void bounceTrack(track.id) },
+      ...(track.freezes || s.tracks.some((t) => t.freezes === track.id)
+        ? [{ label: 'Unfreeze', onClick: () => unfreezeTrack(track.freezes ?? track.id) }]
+        : [{ label: 'Freeze', onClick: () => void freezeTrack(track.id).catch((e: Error) => toast(e.message, true)) }]),
     )
   }
   const color = track.color ?? describeTrack(track.name).color

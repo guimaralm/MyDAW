@@ -16,15 +16,19 @@ const mixer = {
   sends_db: z.record(z.string(), db).optional().describe('Level into each return track by name, e.g. {"A Reverb": -18}'),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
 }
+const chance = z.number().min(0).max(1).describe('How likely the note is to play each time round, 0 to 1. The same dice every playback, so an export matches')
+const bend = z.array(z.object({ at: z.number().min(0).describe('Beats from the start of the note'), semitones: z.number().min(-48).max(48) })).max(64).describe('Pitch bend of this note alone, in straight lines between points')
+const locks = z.record(z.string(), z.union([z.number(), z.string()])).describe('Instrument parameters just for this note, e.g. {"cutoff": 4000}. On drums: vol, tune, decay, pan')
 const content = {
   pattern: z.string().optional().describe('Melodies, bass and chords as text: note:length pairs in sixteenths, "." is a rest, "+" makes a chord. "A1:2 .:2 C3+E3+G3:8 F#2:4". C3 is middle C (MIDI 60). "|" may separate bars.'),
-  drums: z.record(z.string(), z.string()).optional().describe('Drum rows by pad, one character per sixteenth: X accent, x hit, o ghost, . rest. {"kick":"X...X...X...X...","hat":"..x...x...x...x."}. Shorter rows repeat. Pads: kick rim snare clap snare2 tomLow hat perc pedal tomMid open shaker tomHigh crash bell ride.'),
+  drums: z.record(z.string(), z.string()).optional().describe('Drum rows by pad, one character per sixteenth: X accent, x hit, o ghost, . rest. {"kick":"X...X...X...X...","hat":"..x...x...x...x."}. Shorter rows repeat. E(5,16) spreads 5 hits evenly over 16 steps (Euclidean), E(5,16,2) starts it 2 steps later, XE(…) accents. Pads: kick rim snare clap snare2 tomLow hat perc pedal tomMid open shaker tomHigh crash bell ride.'),
   notes: z.array(z.object({
     pitch: z.union([z.string(), z.number().int().min(0).max(127)]).describe('"F#2", a pad name, or a MIDI number'),
     start: z.number().min(0).describe('In beats from the clip start'),
     length: z.number().positive().describe('In beats'),
-    velocity: z.number().min(0.01).max(1).optional(),
+    velocity: z.number().min(0.01).max(1).optional(), chance: chance.optional(), bend: bend.optional(), locks: locks.optional(),
   })).max(5000).optional().describe('Exact notes, for timing the text forms cannot express'),
+  polymeter: z.boolean().optional().describe('With drums: rows of different lengths run against each other, e.g. 16 against 7, until they meet again'),
   velocity: z.number().min(0.05).max(1).optional().describe('Overall velocity for pattern; default 0.8'),
   content_bars: z.number().positive().optional().describe('Length of the content before it loops; worked out from the notes if left out'),
 }
@@ -34,6 +38,11 @@ const listening = {
   picture: z.boolean().optional().describe('Include a spectrogram image. Default true'),
   as: z.enum(['audio', 'link']).optional().describe('audio (default): the sound itself, plus a link. link: only a link to the file, for clients that cannot take audio in an answer'),
 }
+const sampleId = z.string().max(100).describe('Sample id from search_samples, import_sample or a tool that makes samples')
+const note = z.union([z.string(), z.number().int().min(0).max(127)])
+const tail = z.boolean().optional().describe('Let echoes and reverb ring out past the end')
+const source = { sample: sampleId.optional(), clip: clip.optional().describe('An audio clip instead of a sample; it is changed in place') }
+const SOURCE = 'Give a sample, which stays as it is and gives a new one, or an audio clip, which is changed in place.'
 const discard = z.boolean().optional().describe('Replace a song that was never saved. Only after the user agrees. Named projects save themselves.')
 
 const READ = { readOnlyHint: true, openWorldHint: false }
@@ -117,7 +126,7 @@ export const TOOLS = {
   remove_effect: { title: 'Remove an effect', annotations: REMOVE, input: { track: trackOrMaster, device: z.string().describe('Device id, or its type if there is only one') }, description: 'Take an effect off a track or the master.' },
   automate: {
     title: 'Automate', annotations: EDIT,
-    input: { track, target: z.string().describe('"volume", "pan", "send:A Reverb", or device:parameter such as "synth:cutoff" or "filter:freq"'), points: z.array(z.object({ bar, value: z.number() })).max(500).describe('In the unit of the parameter; volume and sends in dB. Straight lines between points. Empty removes the automation') },
+    input: { track, target: z.string().describe('"volume", "pan", "send:A Reverb", or device:parameter such as "synth:cutoff" or "filter:freq"'), points: z.array(z.object({ bar, value: z.number(), curve: z.number().min(-1).max(1).optional().describe('Bend of the line to the next point: above 0 starts slowly, below 0 quickly') })).max(500).describe('In the unit of the parameter; volume and sends in dB. Straight lines between points unless curve is given. Empty removes the automation') },
     description: 'Draw how a control moves along the arrangement: filter sweeps, builds, fades. Replaces what was drawn for that control.',
   },
   transport: {
@@ -152,17 +161,83 @@ export const TOOLS = {
   batch: {
     title: 'Do several things at once', annotations: EDIT,
     input: { steps: z.array(z.object({ tool: z.string(), args: z.record(z.string(), z.any()).optional() })).min(1).max(200), brief: z.boolean().optional().describe('Default true: answers with ids only') },
-    description: 'Run many edits as one: quicker, one undo step, and all or nothing. If a step fails, the project is left as it was. Steps are other tools with their arguments: set_song, add_track, update_track, delete_track, write_clip, update_clip, delete_clip, edit_range, add_effect, set_device, remove_effect, automate, set_mastering. Later steps can use tracks by the name an earlier step gave them. Good for laying down a whole arrangement.',
+    description: 'Run many edits as one: quicker, one undo step, and all or nothing. If a step fails, the project is left as it was. Steps are other tools with their arguments: set_song, add_track, update_track, delete_track, write_clip, update_clip, delete_clip, edit_range, add_effect, set_device, remove_effect, automate, shape_notes, set_mastering. Later steps can use tracks by the name an earlier step gave them. Good for laying down a whole arrangement.',
   },
-  search_sounds: {
-    title: 'Search free sounds', annotations: { ...READ, openWorldHint: true },
-    input: { query: z.string().min(1).max(100).describe('A few English words: "vinyl crackle", "crowd cheer"'), kind: z.enum(['any', 'hit', 'loop']).optional().describe('hit: under 2.5 seconds'), page: z.number().int().min(1).max(20).optional() },
-    description: 'Search recorded sounds on Freesound that are free for any use: percussion, voices, textures, effects, loops. Searches may be limited per day, so make each one count.',
+  search_samples: {
+    title: 'Search samples', annotations: { ...READ, openWorldHint: true },
+    input: {
+      query: z.string().max(100).optional().describe('A few English words: "distorted warehouse", "whisper"'),
+      category: z.string().optional().describe('kick, rumble, bass, metal, percussion, hat, snare, break, loop, impact, riser, texture, drone, stab, voice or glitch'),
+      character: z.string().max(100).optional().describe('dark, industrial, punchy, lo-fi, short…'), bpm: z.number().min(20).max(400).optional().describe('Loops near this tempo'), key: z.string().max(12).optional().describe('F, A#, Cm'),
+      source: z.enum(['library', 'online']).optional().describe('online: recorded sounds on Freesound, free for any use: voices, whispers, field recordings, found sounds. Searches there may be limited per day. Left out: the library, and online only if it has nothing'),
+      page: z.number().int().min(1).max(20).optional(),
+    },
+    description: 'Find a sample by words, category, character, tempo or key. MyDAW has its own library of kicks, rumbles, metal, breaks, impacts, textures and more, and can search Freesound for real recordings.',
   },
-  add_sound: {
-    title: 'Add a found sound', annotations: { ...EDIT, openWorldHint: true },
-    input: { sound: z.string().describe('Id from search_sounds'), track: track.optional().describe('An audio track; without one a new track is made. With pad, a track with a drum rack'), start_bar: bar.optional(), pad: z.string().optional().describe('Put it on this drum pad instead of the arrangement') },
-    description: 'Download a sound found with search_sounds and place it in the arrangement, or on a drum pad.',
+  preview_sample: {
+    title: 'Listen to a sample', annotations: { ...READ, openWorldHint: true },
+    input: { sample: sampleId, format: listening.format, picture: listening.picture, as: listening.as },
+    description: 'Hear a sample before using it: the audio, a waveform and spectrogram, measurements, tempo, key and licence.',
+  },
+  import_sample: {
+    title: 'Bring in a sample', annotations: { ...EDIT, openWorldHint: true },
+    input: { name: z.string().min(1).max(80), url: z.string().max(2000).optional().describe('An https link to an audio file, on a site that lets other pages read it'), data: z.string().max(4_000_000).optional().describe('The audio file itself in base64, up to about 3 MB'), bpm: z.number().min(20).max(400).optional().describe('Its tempo, if it is a loop') },
+    description: 'Bring your own audio in as a sample, from a link or as data. Only use audio the user has the right to use.',
+  },
+  load_sample: {
+    title: 'Use a sample', annotations: { ...EDIT, openWorldHint: true },
+    input: {
+      sample: sampleId, track: trackOrMaster.optional().describe('Left out, a new track is made'),
+      as: z.enum(['clip', 'instrument', 'layer', 'reverb']).optional().describe('clip: in the arrangement (default on audio tracks); loops follow the song tempo. instrument: across the keys of a sampler (default on MIDI tracks). layer: one more layer of a multisampled sampler. reverb: the space of a convolution reverb'),
+      name: z.string().max(60).optional().describe('Of the new track'), start_bar: bar.optional(), repeat: z.number().int().min(1).max(200).optional().describe('Clips: how many times in a row'), replace: z.boolean().optional().describe('Write over what is there'),
+      root: note.optional().describe('The key that plays it as recorded. Worked out from the sound if left out'),
+      low_key: note.optional(), high_key: note.optional(), low_velocity: z.number().min(0).max(1).optional(), high_velocity: z.number().min(0).max(1).optional().describe('Layers: the keys and velocities that play it. Layers that overlap take turns (round robin)'),
+    },
+    description: 'Put a sample to use: as a clip, as an instrument to play with write_clip, as a layer of a multisampled instrument, or as a reverb space.',
+  },
+  assign_drum_pad: {
+    title: 'Put a sample on a pad', annotations: { ...EDIT, openWorldHint: true },
+    input: { sample: sampleId, pad: z.string().describe('kick, snare, clap, hat… as in write_clip'), track: track.optional().describe('A track with a drum rack. Left out, a new one is made'), name: z.string().max(60).optional(), volume_db: z.number().min(-24).max(12).optional(), tune: z.number().min(-24).max(24).optional(), decay: z.number().optional(), pan: z.number().min(-1).max(1).optional() },
+    description: 'Put a sample on a pad of a drum rack.',
+  },
+  shape_notes: {
+    title: 'Shape notes', annotations: EDIT,
+    input: {
+      clip, only: z.array(z.union([z.string(), z.number().int()])).max(128).optional().describe('Just these pitches or pads'), steps: z.array(z.number().int().min(1).max(4096)).max(512).optional().describe('Just the notes on these sixteenths of the clip, counting from 1'),
+      quantize: z.number().min(0).max(1).optional().describe('Pull to the sixteenth grid by this much, before any groove'), groove: z.string().optional().describe('light swing, mpc swing, heavy swing, laid back, pushed, drunk, techno drive or shaker, or the id of a clip whose feel to copy'), amount: z.number().min(0).max(1).optional().describe('Of the groove. Default 1'),
+      shift_ms: z.number().min(-100).max(100).optional().describe('Microtiming: earlier below 0, later above'), velocity: z.number().min(0.03).max(1).optional(), length: z.number().positive().max(256).optional().describe('In beats'), random_velocity: z.number().min(0).max(1).optional().describe('Spread velocities by up to this much, once'),
+      chance: chance.optional(), bend: bend.optional(), locks: locks.optional(),
+      every_time: z.object({ velocity: z.number().min(0).max(1).optional(), timing_ms: z.number().min(0).max(60).optional() }).optional().describe('Slight differences each time the clip comes round, for the whole clip'),
+    },
+    description: 'Give written notes feel and expression: groove, microtiming, velocity, chance, pitch bend and per-step parameter locks, on all notes of a clip or just some.',
+  },
+  bounce_track: {
+    title: 'Bounce a track', annotations: EDIT,
+    input: { track, start_bar: bar.optional(), bars: bars.optional().describe('Left out: the whole song'), effects: z.boolean().optional().describe('Default true. False prints the bare sound'), original: z.enum(['mute', 'keep']).optional(), name: z.string().max(60).optional(), tail },
+    description: 'Render a track to audio on a new track beside it. The original is muted unless original is keep.',
+  },
+  freeze_track: { title: 'Freeze a track', annotations: EDIT, input: { track, frozen: z.boolean().optional().describe('false brings the live track back') }, description: 'Play a heavy track from a recording of itself to save the computer work. Nothing is lost.' },
+  resample_range: {
+    title: 'Resample bars', annotations: EDIT,
+    input: { start_bar: bar, bars, tracks: z.array(z.string()).max(30).optional().describe('Default: the whole mix'), effects: z.boolean().optional(), mastered: z.boolean().optional().describe('Through the mastering chain'), tail, name: z.string().max(80).optional() },
+    description: 'Record what the project plays in some bars into a new sample, to reverse, stretch, slice or play as an instrument. Up to 90 seconds.',
+  },
+  create_sample_from_selection: {
+    title: 'Sample a selection', annotations: EDIT,
+    input: { clip: clip.optional().describe('This clip. Left out: what the user has selected in the arrangement'), effects: z.boolean().optional(), tail, trim: z.boolean().optional().describe('Cut silence at both ends. Default true'), name: z.string().max(80).optional() },
+    description: 'Make a sample from a clip, MIDI or audio, or from what the user has selected.',
+  },
+  reverse_audio: { title: 'Reverse', annotations: EDIT, input: source, description: `Play it backwards. ${SOURCE}` },
+  stretch_audio: {
+    title: 'Stretch', annotations: EDIT,
+    input: { ...source, factor: z.number().min(0.1).max(10).optional().describe('2 is twice as long'), to_bpm: z.number().min(20).max(400).optional(), from_bpm: z.number().min(20).max(400).optional().describe('Its tempo now, if not known'), to_bars: bars.optional().describe('Make it last this long'), semitones: z.number().min(-24).max(24).optional().describe('Shift the pitch as well') },
+    description: `Change the length and keep the pitch. ${SOURCE}`,
+  },
+  pitch_shift_audio: { title: 'Shift pitch', annotations: EDIT, input: { ...source, semitones: z.number().min(-24).max(24), tape: z.boolean().optional().describe('Like a tape: lower is also slower') }, description: `Change the pitch and keep the length. ${SOURCE}` },
+  slice_audio: {
+    title: 'Slice', annotations: EDIT,
+    input: { ...source, slices: z.number().int().min(2).max(64).optional().describe('At most this many. Default 16'), by: z.enum(['hits', 'grid']).optional().describe('hits: at the attacks (default). grid: equal parts'), to: z.enum(['instrument', 'pads', 'samples']).optional().describe('instrument (default): a new sampler track, one slice per key from C1. pads: a new drum rack. samples: one sample each'), start_bar: bar.optional().describe('Also write a clip here that plays the slices as they were'), name: z.string().max(60).optional() },
+    description: 'Chop audio into pieces to play from keys or pads. Give a sample or an audio clip.',
   },
   import_file: {
     title: 'Import a file', annotations: { ...EDIT, openWorldHint: true },

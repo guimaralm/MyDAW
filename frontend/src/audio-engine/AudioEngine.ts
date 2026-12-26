@@ -166,6 +166,19 @@ class AudioEngine {
     return this.getContext().decodeAudioData(data)
   }
 
+  /** Play a sound on its own, to hear what it is. */
+  async playOnce(buffer: AudioBuffer): Promise<AudioBufferSourceNode> {
+    const ctx = this.getContext()
+    if (ctx.state !== 'running') await ctx.resume()
+    const source = ctx.createBufferSource()
+    const gain = ctx.createGain()
+    gain.gain.value = 0.6
+    source.buffer = buffer
+    source.connect(gain).connect(ctx.destination)
+    source.start()
+    return source
+  }
+
   // --- Project -----------------------------------------------------------------------------
 
   /** Bring the mixer in line with the project. Safe to call on every edit, also while playing. */

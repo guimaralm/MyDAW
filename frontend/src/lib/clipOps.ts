@@ -108,6 +108,8 @@ export interface Occurrence {
   /** Beats from the clip's left edge. */
   at: number
   length: number
+  /** Which time round the content this is. */
+  round: number
 }
 
 /**
@@ -135,16 +137,20 @@ export function occurrences(
       const end = Math.min(at + noteLen, clipBeats)
       if (at < from || at < 0) {
         const begin = Math.max(from, 0)
-        if (chase && end - begin > 0.02) out.push({ note, at: begin, length: end - begin })
+        if (chase && end - begin > 0.02) out.push({ note, at: begin, length: end - begin, round: k })
         continue
       }
-      out.push({ note, at, length: end - at })
+      out.push({ note, at, length: end - at, round: k })
     }
   }
   return out
 }
 
-/** Linear interpolation of an automation lane; holds the first/last value outside its points. */
+/** Where a bent line is, 0..1, at `x` of the way. */
+export const bendLine = (x: number, curve = 0): number =>
+  Math.abs(curve) < 0.01 ? x : (Math.exp(curve * 5 * x) - 1) / (Math.exp(curve * 5) - 1)
+
+/** Interpolates an automation lane; holds the first/last value outside its points. */
 export function automationValueAt(lane: AutomationLane, t: number): number | null {
   const p = lane.points
   if (p.length === 0) return null
@@ -152,10 +158,19 @@ export function automationValueAt(lane: AutomationLane, t: number): number | nul
   for (let i = 1; i < p.length; i++) {
     if (t < p[i].t) {
       const span = p[i].t - p[i - 1].t
-      return span <= 0 ? p[i].v : p[i - 1].v + ((p[i].v - p[i - 1].v) * (t - p[i - 1].t)) / span
+      return span <= 0 ? p[i].v : p[i - 1].v + (p[i].v - p[i - 1].v) * bendLine((t - p[i - 1].t) / span, p[i - 1].curve)
     }
   }
   return p[p.length - 1].v
+}
+
+/** A number from 0 to 1 that is always the same for the same text, so an export repeats what was heard. */
+export function dice(text: string): number {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
+  h = Math.imul(h ^ (h >>> 15), 2246822507)
+  h = Math.imul(h ^ (h >>> 13), 3266489909)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
 
 /** Move note starts (and optionally ends) to the nearest grid line. `strength` 1 = fully on the grid. */

@@ -1,7 +1,7 @@
 import { dbToLin } from '../../lib/music'
 import type { Device } from '../../types/project'
 import { cleanImpulse } from './impulses'
-import { glideTo, type InstrumentNode, type Voice } from './instruments'
+import { glideTo, withLocks, drawBend, type InstrumentNode, type NoteOwn, type Voice } from './instruments'
 import { deviceDef, paramValue, SYNC_BEATS } from './params'
 import { table, TABLES } from './wavetables'
 
@@ -20,12 +20,13 @@ export function shelve(ctx: BaseAudioContext, key: string, data: () => unknown):
 }
 
 /** A note playing on the audio thread. Times are in the context's clock. */
-export function workletVoice(ctx: BaseAudioContext, name: string, processorOptions: Record<string, unknown>, when: number, output: AudioNode, controls?: AudioNode, onEnd?: () => void): Voice {
+export function workletVoice(ctx: BaseAudioContext, name: string, { bend, ...processorOptions }: Record<string, unknown>, when: number, output: AudioNode, controls?: AudioNode, onEnd?: () => void): Voice {
   const node = new AudioWorkletNode(ctx, name, {
     numberOfInputs: controls ? 1 : 0, outputChannelCount: [2], processorOptions: { ...processorOptions, at: when },
     ...(controls && { channelCount: 18, channelCountMode: 'explicit' as const, channelInterpretation: 'discrete' as const }),
   })
   controls?.connect(node)
+  drawBend(node.parameters.get('bend'), { bend: bend as NoteOwn['bend'] }, when, 1)
   node.connect(output)
   const gate = node.parameters.get('gate')!
   node.port.onmessage = () => {
@@ -99,12 +100,12 @@ export function createWave(ctx: BaseAudioContext, initial: Device): InstrumentNo
         else applyRates(when)
       }
     },
-    noteOn(pitch, velocity, when) {
+    noteOn(pitch, velocity, when, own) {
       const mono = paramValue(device, 'mono') === 1
       const from = mono && paramValue(device, 'glide') > 0 && last ? last.pitch : null
       if (mono) last?.voice.kill(when)
       const [tableA, tableB] = tables()
-      const voice = workletVoice(ctx, 'wave-voice', { params: values(device), pitch, velocity, from, tableA, tableB, seed: ++count * 31 + pitch }, when, output, merger)
+      const voice = workletVoice(ctx, 'wave-voice', { params: values(withLocks(device, own)), locked: Object.keys(own?.locks ?? {}), bend: own?.bend, pitch, velocity, from, tableA, tableB, seed: ++count * 31 + pitch }, when, output, merger)
       last = { pitch, voice }
       return voice
     },
@@ -168,9 +169,9 @@ export function createKick(ctx: BaseAudioContext, initial: Device): InstrumentNo
         glideTo(low2.frequency, value * 1.4, when)
       } else if (param === 'rdrive') glideTo(push.gain, dbToLin(value), when)
     },
-    noteOn(pitch, velocity, when) {
+    noteOn(pitch, velocity, when, own) {
       last?.kill(when)
-      last = workletVoice(ctx, 'kick-voice', { params: values(device), pitch, velocity: velocity * velocity * 0.6 + velocity * 0.4 }, when, kick)
+      last = workletVoice(ctx, 'kick-voice', { params: values(withLocks(device, own)), bend: own?.bend, pitch, velocity: velocity * velocity * 0.6 + velocity * 0.4 }, when, kick)
       if (wired) {
         const d = paramValue(device, 'rduck')
         duck.gain.setTargetAtTime(0, when, 0.002)

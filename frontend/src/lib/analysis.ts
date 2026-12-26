@@ -139,17 +139,22 @@ export function analyse(channels: Float32Array[], fs: number): Analysis {
 
   // Attacks: a 10 ms step well over the 60 ms before it.
   const block = Math.round(fs / 100)
-  const levels = Array.from({ length: Math.floor(n / block) }, (_, b) => {
+  const inBlocks = (value: (i: number) => number) => Array.from({ length: Math.floor(n / block) }, (_, b) => {
     let e = 0
-    for (let i = b * block; i < (b + 1) * block; i++) e += mono[i] * mono[i]
+    for (let i = b * block; i < (b + 1) * block; i++) e += value(i) ** 2
     return toDb(e / block)
   })
-  const top = Math.max(-100, ...levels)
+  // Differences between samples bring out the click of a kick over the rumble it lands in.
+  const [levels, clicks] = [inBlocks((i) => mono[i]), inBlocks((i) => (i ? mono[i] - mono[i - 1] : 0))]
+  const riseOf = (x: number[], b: number, top: number) => {
+    const before = b ? x.slice(Math.max(0, b - 6), b).reduce((a, v) => a + v, 0) / Math.min(6, b) : -60
+    return x[b] > top - 24 ? x[b] - Math.max(before, top - 40) : 0
+  }
+  const [top, topClick] = [Math.max(-100, ...levels), Math.max(-100, ...clicks)]
   const rises: number[] = []
   for (let b = 0, last = -10; b < levels.length; b++) {
-    const before = b ? levels.slice(Math.max(0, b - 6), b).reduce((a, v) => a + v, 0) / Math.min(6, b) : -60
-    const rise = levels[b] - Math.max(before, top - 40)
-    if (rise > 6 && levels[b] > top - 24 && b - last > 5) {
+    const rise = Math.max(riseOf(levels, b, top), levels[b] > top - 24 ? riseOf(clicks, b, topClick) : 0)
+    if (rise > 6 && b - last > 5) {
       rises.push(rise)
       last = b
     }

@@ -1,5 +1,5 @@
 import {
-  barSeconds, exportMidi, exportMix, exportStems, importFiles, loadSample, launchClip, launchScene, masteringSettings, newProject, open, openProjectData,
+  barSeconds, exportMidi, exportMix, exportStems, importFiles, launchClip, launchScene, masteringSettings, newProject, open, openProjectData,
   keepThisVersion, play, save, seek, stop, stopAllClips, stopTrack, togglePlay, versions,
 } from '../actions'
 import { audioEngine } from '../audio-engine/AudioEngine'
@@ -8,18 +8,19 @@ import { EFFECT_DEFS, INSTRUMENT_DEFS, deviceDef, isInstrument, type ParamDef } 
 import { EFFECT_PRESETS, KICK_PRESETS, SYNTH_PRESETS, WAVE_PRESETS, makeDevice, presetsFor } from '../audio-engine/devices/presets'
 import { RECORDED, RECORDED_GROUPS, recorded, recordedFile } from '../audio-engine/devices/recorded'
 import { automationTargets } from '../lib/automationTargets'
-import { clipEnd, overlapsAny, uid } from '../lib/clipOps'
+import { clipEnd, overlapsAny, quantizeNotes, uid } from '../lib/clipOps'
 import { EXAMPLE_SONGS, buildSong } from '../lib/exampleSongs'
 import { dbToLin, linToDb } from '../lib/music'
-import { downloadSound, foundSound, searchSounds } from '../lib/onlineSounds'
 import { PAD_NAMES, pitchName, pitchOf, readPattern } from '../lib/pattern'
 import { STYLES as POLISH_STYLES, type Role } from '../lib/polish'
 import { makeMidiClip, makeTrack } from '../lib/project'
+import { GROOVES, applyGroove, grooveOf } from '../lib/groove'
 import { SCALES } from '../lib/scales'
 import { STYLES, buildStyle } from '../lib/starters'
 import { polish } from '../polishActions'
 import { listProjects } from '../services/persistence'
 import { AUDIO_COMMANDS } from './audioCommands'
+import { SAMPLE_COMMANDS } from './sampleCommands'
 import { findClip, findTrack, inSession, pick, project, round, short, songEnd, toBar, toSeconds, ui, type Args } from './lookup'
 import { useMasteringStore } from '../stores/masteringStore'
 import { asOneUndo, projectData, redo, undo, useProjectStore } from '../stores/projectStore'
@@ -63,6 +64,15 @@ function checkParams(type: Device['type'], params: Record<string, number | strin
   }
   return out
 }
+const withCheckedLocks = (notes: Note[], track: Track) => notes.forEach((n) => n.locks && (n.locks = checkLocks(track, n.locks)))
+/** Instrument settings one note may carry. */
+function checkLocks(track: Track, locks: Record<string, number | string>): Record<string, number> {
+  const type = track.instrument?.type ?? 'synth'
+  if (type !== 'drums') return checkParams(type, locks)
+  const odd = Object.keys(locks).find((k) => !['vol', 'tune', 'decay', 'pan'].includes(k) || typeof locks[k] !== 'number')
+  if (odd) throw new Error(`A drum hit can have its own vol, tune, decay and pan, as numbers. Not "${odd}".`)
+  return locks as Record<string, number>
+}
 const describeRange = (d: ParamDef) => (d.options ? d.options.map((o, i) => `${i} ${o}`).join(', ') : `${d.min} to ${d.max}${d.unit && d.unit !== '%' ? ` ${d.unit}` : ''}`)
 
 function buildDevice(type: string, preset?: string, params?: Record<string, number | string>): Device {
@@ -96,11 +106,12 @@ function readNotes(a: Args): { notes: Note[]; lengthBeats: number } | null {
   if (a.notes) {
     const notes = (a.notes as Args[]).map((n) => ({
       id: uid(), pitch: typeof n.pitch === 'number' ? n.pitch : (PAD_NAMES[n.pitch] ?? pitchOf(n.pitch)), start: n.start, length: n.length, velocity: n.velocity ?? 0.8,
+      ...(n.chance !== undefined && n.chance < 1 && { chance: n.chance }), ...(n.bend?.length && { bend: n.bend }), ...(n.locks && { locks: n.locks }),
     }))
     const beats = project().beatsPerBar
     return { notes, lengthBeats: Math.max(1, Math.ceil(Math.max(0, ...notes.map((n) => n.start + n.length)) / beats - 1e-6)) * beats }
   }
-  return readPattern(a.pattern ?? a.drums, a.velocity)
+  return readPattern(a.pattern ?? a.drums, a.velocity, a.polymeter)
 }
 
 // --- Describing things ---------------------------------------------------------------------
@@ -112,6 +123,7 @@ function describeDevice(d: Device) {
     params: Object.fromEntries(def.params.flatMap((p) => (p.id in d.params ? [[p.id, p.options ? p.options[d.params[p.id]] : round(d.params[p.id], 3)]] : []))),
     ...(d.sidechainTrackId && { sidechain: project().tracks.find((t) => t.id === d.sidechainTrackId)?.name }),
     ...(d.sampleName && { sample: d.sampleName }),
+    ...(d.zones?.length && { layers: d.zones.map((z) => `${z.name}: ${pitchName(z.lo)}-${pitchName(z.hi)}, velocity ${round(z.velLo)}-${round(z.velHi)}, root ${pitchName(z.root)}`) }),
     ...(d.pads && Object.keys(d.pads).length && { pad_samples: Object.fromEntries(Object.entries(d.pads).map(([pitch, s]) => [Object.keys(PAD_NAMES).find((k) => PAD_NAMES[k] === Number(pitch)) ?? pitch, s.name])) }),
     ...soundStatus(d),
   }
@@ -121,9 +133,9 @@ function soundStatus(d: Device): { sound?: string } {
   const file = recordedFile(d)
   const state = file ? recorded.status(file) : 'ready'
   if (state !== 'ready') return { sound: state }
-  const missing = [...(d.bufferId ? [d.bufferId] : []), ...Object.values(d.pads ?? {}).map((p) => p.bufferId)].some((id) => !bufferCache.get(id))
+  const missing = [...(d.bufferId ? [d.bufferId] : []), ...Object.values(d.pads ?? {}).map((p) => p.bufferId), ...(d.zones ?? []).map((z) => z.bufferId)].some((id) => !bufferCache.get(id))
   if (missing) return { sound: 'error: its sample is missing from this browser' }
-  return d.type === 'sampler' && !d.bufferId ? { sound: 'empty: load a sample' } : {}
+  return d.type === 'sampler' && !d.bufferId && !d.zones?.length ? { sound: 'empty: load a sample' } : {}
 }
 function describeClip(c: Clip | SessionClip) {
   return {
@@ -137,7 +149,7 @@ function describeTrack(t: Track) {
   const s = project()
   const returns = s.tracks.filter((r) => r.kind === 'return' && (t.sends[r.id] ?? 0) > 0)
   return {
-    id: short(t.id), name: t.name, kind: t.kind, volume_db: round(linToDb(t.volume), 1), pan: round(t.pan),
+    id: short(t.id), name: t.name, kind: t.kind, ...(s.tracks.some((o) => o.freezes === t.id) && { frozen: true }), volume_db: round(linToDb(t.volume), 1), pan: round(t.pan),
     ...(t.muted && { muted: true }), ...(t.soloed && { soloed: true }),
     ...(t.instrument && { instrument: describeDevice(t.instrument) }),
     ...(t.devices.length && { effects: t.devices.map(describeDevice) }),
@@ -163,6 +175,7 @@ async function checkSounding(): Promise<string> {
 
 export const COMMANDS: Record<string, (a: Args) => unknown> = {
   ...AUDIO_COMMANDS,
+  ...SAMPLE_COMMANDS,
 
   get_project() {
     const s = project()
@@ -177,7 +190,7 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
         clips: s.sessionClips.filter((c) => c.sceneId === sc.id).map((c) => ({ track: tracks.get(c.trackId), ...describeClip(c) })),
       })).filter((sc) => sc.clips.length),
       automation: s.automation.map((l) => ({
-        track: tracks.get(l.trackId), target: automationName(l.trackId, l.target), points: l.points.map((p) => ({ bar: toBar(p.t), value: round(isLevel(l.target) ? linToDb(p.v) : p.v, 3) })),
+        track: tracks.get(l.trackId), target: automationName(l.trackId, l.target), points: l.points.map((p) => ({ bar: toBar(p.t), value: round(isLevel(l.target) ? linToDb(p.v) : p.v, 3), ...(p.curve && { curve: round(p.curve) }) })),
       })),
       master_effects: s.masterDevices.map(describeDevice),
       mastering: readMastering(),
@@ -192,7 +205,7 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     return {
       ...describeClip(clip), content_beats: clip.midi.lengthBeats,
       note_list: [...clip.midi.notes].sort((x, y) => x.start - y.start || x.pitch - y.pitch)
-        .map((n) => ({ pitch: padOf(n.pitch), start: round(n.start, 3), length: round(n.length, 3), velocity: round(n.velocity) })),
+        .map((n) => ({ pitch: padOf(n.pitch), start: round(n.start, 3), length: round(n.length, 3), velocity: round(n.velocity), ...(n.chance !== undefined && { chance: n.chance }), ...(n.bend && { bend: n.bend }), ...(n.locks && { locks: n.locks }) })),
     }
   },
 
@@ -207,6 +220,7 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
       recorded_instruments: Object.fromEntries(RECORDED_GROUPS.map((g) => [g, RECORDED.filter((r) => r.group === g).map((r) => r.name)])), synth_presets: SYNTH_PRESETS.map((p) => p.name), wave_presets: WAVE_PRESETS.map((p) => p.name), kick_presets: KICK_PRESETS.map((p) => p.name), drum_kits: kits, drum_pads: Object.keys(PAD_NAMES),
       effects: Object.fromEntries(Object.values(EFFECT_DEFS).map((d) => [d.type, d.hint])),
       effect_presets: EFFECT_PRESETS.map((p) => `${p.name} (${p.type})`),
+      grooves: Object.keys(GROOVES),
       scales: Object.keys(SCALES),
       example_songs: [...EXAMPLE_SONGS.map((s) => `${s.name} (${s.genre})`), ...STYLES.map((s) => `${s.name} (techno)`)],
       more: 'Call again with device (e.g. "synth", "reverb") for its parameters.',
@@ -273,11 +287,12 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
       const clip = findClip(a.clip)
       if (!clip.midi) throw new Error('That clip is audio; it has no notes to write.')
       if (!content) throw new Error('Give the new content as pattern, drums or notes.')
+      withCheckedLocks(content.notes, findTrack(clip.trackId))
       const lengthBeats = a.content_bars ? a.content_bars * s.beatsPerBar : content.lengthBeats
       s.updateClip(clip.id, {
         ...(a.name && { name: a.name }),
         ...(inSession(clip) && { duration: (lengthBeats * 60) / s.bpm }),
-        midi: { notes: content.notes, lengthBeats, offsetBeats: 0 },
+        midi: { ...clip.midi, notes: content.notes, lengthBeats, offsetBeats: 0 },
       })
       return describeClip(findClip(clip.id))
     }
@@ -286,6 +301,7 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     if (!a.start_bar === !a.scene) throw new Error('Say where: start_bar for the arrangement, or scene for the Session.')
     const track = findTrack(a.track)
     if (track.kind !== 'midi') throw new Error(`${track.name} is ${track.kind === 'audio' ? 'an audio' : 'a return'} track. Notes go on MIDI tracks.`)
+    withCheckedLocks(content.notes, track)
     const lengthBeats = a.content_bars ? a.content_bars * s.beatsPerBar : content.lengthBeats
     const midi = { notes: content.notes, lengthBeats, offsetBeats: 0 }
 
@@ -314,6 +330,46 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     s.addClips([clip])
     setUi({ selectedTrackId: track.id, selectedClipId: clip.id })
     return describeClip(clip)
+  },
+
+  shape_notes(a) {
+    const clip = findClip(a.clip)
+    if (!clip.midi) throw new Error('That clip is audio; it has no notes.')
+    const track = findTrack(clip.trackId)
+    const locks = a.locks && checkLocks(track, a.locks)
+    const pitches = a.only && new Set((a.only as (string | number)[]).map((p) => (typeof p === 'number' ? p : (PAD_NAMES[p] ?? pitchOf(p)))))
+    const steps = a.steps && new Set(a.steps as number[])
+    const all = clip.midi.notes
+    const hit = (n: Note) => (!pitches || pitches.has(n.pitch)) && (!steps || steps.has(Math.round(n.start * 4) + 1))
+    let chosen = all.filter(hit)
+    if (!chosen.length) throw new Error('No notes there match only and steps.')
+    const count = chosen.length
+    const perBeat = 60 / project().bpm
+    if (a.quantize !== undefined) chosen = quantizeNotes(chosen, new Set(), 0.25, a.quantize)
+    if (a.groove) {
+      const known = GROOVES[a.groove.toLowerCase()]
+      const model = known ?? (() => {
+        const other = findClip(a.groove)
+        if (!other.midi?.notes.length) throw new Error('That clip has no notes to take the feel from.')
+        return grooveOf(other.midi.notes, project().beatsPerBar)
+      })()
+      chosen = applyGroove(chosen, model, a.amount ?? 1)
+    }
+    chosen = chosen.map((n) => {
+      const next: Note = { ...n }
+      if (a.shift_ms) next.start = Math.max(0, n.start + a.shift_ms / 1000 / perBeat)
+      if (a.velocity !== undefined) next.velocity = a.velocity
+      if (a.length !== undefined) next.length = a.length
+      if (a.random_velocity) next.velocity = Math.max(0.03, Math.min(1, next.velocity + (Math.random() * 2 - 1) * a.random_velocity))
+      if (a.chance !== undefined) next.chance = a.chance < 1 ? a.chance : undefined
+      if (a.bend) next.bend = a.bend.length ? a.bend : undefined
+      if (locks) next.locks = Object.keys(locks).length ? { ...n.locks, ...locks } : undefined
+      return next
+    })
+    const changed = new Map(chosen.map((n) => [n.id, n]))
+    const vary = a.every_time ? { velocity: a.every_time.velocity || undefined, timing: a.every_time.timing_ms || undefined } : clip.midi.vary
+    project().updateClip(clip.id, { midi: { ...clip.midi, notes: all.map((n) => changed.get(n.id) ?? n), ...(vary && { vary }) } })
+    return { notes_changed: count, ...describeClip(findClip(clip.id)) }
   },
 
   update_clip(a) {
@@ -417,10 +473,10 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     const level = isLevel(target)
     const [, deviceId, param] = target.split(':')
     const device = target.startsWith('dev:') ? findDevice(track.id, deviceId).device : null
-    const points = (a.points as { bar: number; value: number }[]).map((p) => {
+    const points = (a.points as { bar: number; value: number; curve?: number }[]).map((p) => {
       if (device) checkParams(device.type, { [param]: p.value })
       else if (target === 'pan' && Math.abs(p.value) > 1) throw new Error('Pan goes from -1 to 1.')
-      return { id: uid(), t: toSeconds(p.bar), v: level ? dbToLin(Math.min(6, p.value)) : p.value }
+      return { id: uid(), t: toSeconds(p.bar), v: level ? dbToLin(Math.min(6, p.value)) : p.value, ...(p.curve && { curve: p.curve }) }
     })
     project().setAutomation(track.id, target, points)
     setUi({ automationOpen: { ...ui().automationOpen, [track.id]: target } })
@@ -545,28 +601,6 @@ export const COMMANDS: Record<string, (a: Args) => unknown> = {
     return a.brief === false ? results : results.map((r) => (r && typeof r === 'object' && 'id' in r ? { id: r.id, ...('name' in r && { name: r.name }) } : r))
   },
 
-  async search_sounds(a) {
-    const { sounds, more } = await searchSounds(a.query, a.kind, a.page)
-    return { sounds: sounds.map((s) => ({ sound: s.id, name: s.name, by: s.by, seconds: round(s.seconds, 1) })), more, licence: 'CC0: free to use, no credit needed' }
-  },
-
-  async add_sound(a) {
-    const sound = foundSound(a.sound)
-    if (!sound) throw new Error('No such sound. Use an id from search_sounds.')
-    const file = await downloadSound(sound)
-    setUi({ toast: null })
-    if (a.pad) {
-      const track = findTrack(a.track ?? '')
-      if (track.instrument?.type !== 'drums') throw new Error(`"${track.name}" has no drum rack, so it has no pads.`)
-      const pad = PAD_NAMES[a.pad]
-      if (pad === undefined) throw new Error(`No pad called "${a.pad}". Pads: ${Object.keys(PAD_NAMES).join(', ')}.`)
-      await loadSample(track.id, file, pad)
-    } else await importFiles([file], { ...(a.track && { trackId: findTrack(a.track).id }), at: toSeconds(a.start_bar ?? 1) })
-    const { toast, selectedClipId } = ui()
-    if (toast?.error) throw new Error(toast.text)
-    return a.pad ? `"${sound.name}" is on the ${a.pad} pad.` : { clip: selectedClipId, track: project().tracks.find((t) => t.id === ui().selectedTrackId)?.name, seconds: round(sound.seconds, 1) }
-  },
-
   async import_file(a) {
     const bytes = Uint8Array.from(atob(a.data), (c) => c.charCodeAt(0))
     setUi({ toast: null })
@@ -641,11 +675,11 @@ function readMastering() {
 }
 
 /** Everything that finishes at once, so a batch is one undo step and can be taken back whole. */
-const BATCHABLE = new Set(['set_song', 'add_track', 'update_track', 'delete_track', 'write_clip', 'update_clip', 'delete_clip', 'edit_range', 'add_effect', 'set_device', 'remove_effect', 'automate', 'set_mastering'])
-const READ_ONLY = new Set(['get_project', 'get_notes', 'list_sounds', 'analyze_mix', 'render_preview', 'render_master', 'render_stems', 'search_sounds'])
+const BATCHABLE = new Set(['shape_notes', 'set_song', 'add_track', 'update_track', 'delete_track', 'write_clip', 'update_clip', 'delete_clip', 'edit_range', 'add_effect', 'set_device', 'remove_effect', 'automate', 'set_mastering'])
+const READ_ONLY = new Set(['get_project', 'get_notes', 'list_sounds', 'analyze_mix', 'render_preview', 'render_master', 'render_stems', 'search_samples', 'preview_sample'])
 export const changesProject = (name: string): boolean => !READ_ONLY.has(name)
 
-export async function runCommand(name: string, { project_id: wanted, ...args }: Args): Promise<unknown> {
+export async function runCommand(name: string, { project_id: wanted, ...args }: Args = {}): Promise<unknown> {
   const command = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : null
   if (!command) throw new Error(`This version of MyDAW doesn't know "${name}". Reload the page or update the MCP server.`)
   if (wanted && wanted !== ui().songId) throw new Error(`Another project is open now: "${ui().project?.name ?? 'not saved'}" (${ui().songId}). Nothing was done. Look at it with get_project, or ask the user to go back.`)

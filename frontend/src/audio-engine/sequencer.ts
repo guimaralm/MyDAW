@@ -1,4 +1,4 @@
-import { automationValueAt, clipEnd, occurrences } from '../lib/clipOps'
+import { automationValueAt, clipEnd, dice, occurrences } from '../lib/clipOps'
 import type { Clip, MidiContent } from '../types/project'
 import type { Voice } from './devices/instruments'
 import type { Channel, MixGraph, Snapshot } from './graph'
@@ -125,12 +125,19 @@ export function scheduleNotes(channel: Channel, midi: MidiContent, gainDb: numbe
   const from = w.from * bps - (w.chase ? 1e-4 : 0)
   const notes = occurrences(midi, w.length * bps, from, w.to * bps, w.chase)
   notes.sort((a, b) => a.at - b.at) // mono instruments need notes in order
-  for (const { note, at, length } of notes) {
-    const delay = swingDelayBeats(w.originBeat + at, p.swing)
+  for (const { note, at, length, round } of notes) {
+    if (note.chance !== undefined && note.chance < 1 && dice(`${note.id}|${round}`) >= note.chance) continue
+    const { velocity: loose = 0, timing = 0 } = midi.vary ?? {}
+    // Late only: a note can't start before the window it was found in.
+    const drift = timing ? dice(`t${note.id}|${round}`) * (timing / 1000) * bps : 0
+    const delay = swingDelayBeats(w.originBeat + at, p.swing) + drift
+    const velocity = Math.max(0.03, Math.min(1, note.velocity * level * (loose ? 1 + (dice(`v${note.id}|${round}`) * 2 - 1) * loose : 1)))
     const start = Math.max(w.when, w.when + (at + delay) / bps - w.from)
     const end = Math.min(at + length + delay, w.limit * bps)
     const stop = Math.max(start + 0.005, w.when + end / bps - w.from)
-    const voice = instrument.noteOn(note.pitch, Math.min(1, note.velocity * level), start)
+    const voice = instrument.noteOn(note.pitch, velocity, start, !note.bend?.length && !note.locks ? undefined : {
+      locks: note.locks, bend: note.bend?.map((b) => [b.at / bps, b.semitones]),
+    })
     voice.release(stop)
     out.push({ trackId: '', voice, end: stop })
   }
@@ -165,7 +172,11 @@ export function scheduleArrangement(
 ): { audio: ActiveAudio[]; voices: ActiveVoice[] } {
   const audio: ActiveAudio[] = []
   const voices: ActiveVoice[] = []
+  // A frozen track plays from its recording, unless something still ducks from it.
+  const frozen = new Set(p.tracks.flatMap((t) => (t.freezes && p.tracks.some((o) => o.id === t.freezes && o.muted && !o.soloed) ? [t.freezes] : [])))
+  if (frozen.size) for (const t of p.tracks) for (const d of t.devices) if (d.sidechainTrackId) frozen.delete(d.sidechainTrackId)
   for (const clip of p.clips) {
+    if (frozen.has(clip.trackId)) continue
     if (clip.muted || clip.timelineStart >= to || clipEnd(clip) <= from + 1e-6) continue
     const channel = graph.channels.get(clip.trackId)
     if (!channel || opts.skip?.(clip.trackId)) continue

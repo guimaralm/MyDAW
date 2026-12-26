@@ -10,12 +10,14 @@ import { STYLES, buildStyle } from '../../lib/starters'
 import { useProjectStore } from '../../stores/projectStore'
 import { useUiStore } from '../../stores/uiStore'
 import { Icon } from '../ui/Icon'
+import { LibrarySounds } from './LibrarySounds'
 import { OnlineSounds } from './OnlineSounds'
 
 interface Item extends DragDevice {
   hint?: string
 }
 const REAL = 'Real instruments'
+const SAMPLES = 'Samples'
 /** Sections with a parent fold inside it. */
 const SECTIONS: { title: string; parent?: string; items: Item[] }[] = [
   { title: 'Instruments', items: Object.values(INSTRUMENT_DEFS).filter((d) => d.type !== 'recorded').map((d) => ({ type: d.type, name: d.name, params: {}, hint: d.hint })) },
@@ -28,6 +30,7 @@ const SECTIONS: { title: string; parent?: string; items: Item[] }[] = [
   { title: 'Wave presets', items: WAVE_PRESETS.map((p) => ({ type: 'wave', ...p })) },
   { title: 'Kicks', items: KICK_PRESETS.map((p) => ({ type: 'kick', ...p })) },
   { title: 'Drum kits', items: INSTRUMENT_DEFS.drums.params[0].options!.map((k, i) => ({ type: 'drums', name: `Kit ${k}`, params: { kit: i } })) },
+  { title: SAMPLES, items: [] },
   { title: 'Effects', items: Object.values(EFFECT_DEFS).map((d) => ({ type: d.type, name: d.name, params: {}, hint: d.hint })) },
   { title: 'Effect presets', items: EFFECT_PRESETS },
 ]
@@ -76,7 +79,7 @@ export function Browser() {
         {SECTIONS.map((section) => {
           const items = section.items.filter((i) => !q || `${i.name} ${i.hint ?? ''}`.toLowerCase().includes(q))
           if (section.parent && !q && closed.has(section.parent)) return null
-          if (!items.length && (q || section.title !== REAL)) return null
+          if (!items.length && section.title !== SAMPLES && (q || section.title !== REAL)) return null
           const isOpen = !!q || !closed.has(section.title)
           return (
             <div key={section.title}>
@@ -94,6 +97,7 @@ export function Browser() {
                 {section.title}
                 {section.parent && <span className="ml-auto font-normal text-[var(--text-faint)]">{items.length}</span>}
               </button>
+              {isOpen && section.title === SAMPLES && <LibrarySounds query={q} />}
               {isOpen && items.map((item) => (
                 <button
                   key={item.name}

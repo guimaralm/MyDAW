@@ -30,14 +30,14 @@ The frontend looks for it at `http://localhost:8000`. Set `VITE_API_BASE` at bui
 ## What it does
 
 - **Arrangement and Session.** A timeline, plus a grid of clips and scenes that launch in time. Press record while you jam and the performance lands in the arrangement.
-- **MIDI.** Piano roll with scale highlighting, step grid with accents, quantize, swing, MIDI keyboards (Web MIDI) and a typing keyboard.
-- **Instruments.** 128 recorded ones covering General MIDI (pianos, organs, guitars, basses, strings, winds, world instruments, voices), Analog (synth), Drum Rack (four synthesized kits, eight recorded ones, or your own samples) and Simpler (sampler).
+- **MIDI.** Piano roll with scale highlighting, step grid with accents, quantize, swing, chance, pitch bend, grooves and Euclidean rhythms, MIDI keyboards (Web MIDI) and a typing keyboard.
+- **Instruments.** 128 recorded ones covering General MIDI (pianos, organs, guitars, basses, strings, winds, world instruments, voices), Wave (morphing wavetables, FM, sync, eight filters and a modulation matrix), Kick (a techno kick designer), Analog (synth), Drum Rack (four synthesized kits, eight recorded ones, or your own samples) and Simpler (sampler with layers, slices, time stretch and grains).
+- **Sample library.** About 190 kicks, rumbles, metal hits, drum breaks, impacts, risers, textures, drones and more, in the browser panel. MyDAW makes them itself, so there is nothing to clear.
 - **Make it sound good.** One button for a raw MIDI file: picks a sound for each track, cleans up the notes, mixes and masters. Compare before and after, and undo.
-- **Effects.** EQ, compressor with sidechain, filter, saturator, echo, reverb, chorus, phaser, auto pan, bit crusher, utility and limiter, on tracks, returns and the master. Parameters can be automated.
-- **Audio.** Recording, tempo detection, warping to the project tempo, transpose, fades, cropping.
+- **Effects.** EQ, compressor with sidechain, filter, saturator, echo, reverb, chorus, phaser, auto pan, bit crusher, multiband distortion and compression, tape, convolution reverb, granular, frequency shifter, resonators, transient shaper, beat repeat, utility and a true-peak limiter, on tracks, returns and the master. Parameters can be automated, in straight lines or curves (Alt-drag a line).
+- **Audio.** Recording, tempo detection, warping to the project tempo, transpose, fades, cropping, bouncing and freezing tracks.
 - **Example songs.** Six finished tracks to take apart (bakalao, cumbia, deep house, dark electronics, lo-fi, drum & bass) and four techno starting points.
 - **Mastering.** EQ, compressor, limiter and LUFS metering.
-
 
 ### Online sounds
 
@@ -61,6 +61,8 @@ New to it? **Learn step by step** on the first screen (or **Learn** at the top) 
 ## Let an AI assistant play it
 
 Claude, ChatGPT or any other [MCP](https://modelcontextprotocol.io) client can write parts, choose sounds, mix, arrange, measure the result and export, in the project you have open, while you watch. Its edits to the music undo with ⌘Z.
+
+It can also listen: it gets the sound of a track or the mix back, with a spectrogram and measurements. And it can resample: record some bars, reverse, stretch, slice or repitch them, and play the result as a new instrument.
 
 Open MyDAW, click **Assistant** and pick a way in:
 

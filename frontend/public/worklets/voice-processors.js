@@ -17,7 +17,10 @@ class Shelf extends AudioWorkletProcessor {
 }
 registerProcessor('shelf', Shelf)
 
-const GATE = [{ name: 'gate', defaultValue: 1, minValue: -1, maxValue: 1, automationRate: 'a-rate' }]
+const GATE = [
+  { name: 'gate', defaultValue: 1, minValue: -1, maxValue: 1, automationRate: 'a-rate' },
+  { name: 'bend', defaultValue: 0, minValue: -96, maxValue: 96, automationRate: 'k-rate' }, // semitones
+]
 
 /** Repeatable noise: the same note sounds the same every time. */
 function random(seed) {
@@ -219,6 +222,8 @@ class WaveVoice extends AudioWorkletProcessor {
     this.start = Math.round(o.at * sampleRate)
     this.rate = sampleRate * 2
     this.rnd = random(o.seed)
+    // Knobs this note has values of its own for.
+    this.locked = LIVE.map((id) => !!o.locked?.includes(id))
     this.live = Object.fromEntries(LIVE.map((id) => [id, p[id]]))
     this.tableA = shelf.get(o.tableA)
     this.tableB = shelf.get(o.tableB)
@@ -288,7 +293,7 @@ class WaveVoice extends AudioWorkletProcessor {
   }
   control(input) {
     const p = this.p
-    if (input?.length >= LIVE.length) for (let i = 0; i < LIVE.length; i++) this.live[LIVE[i]] = input[i][0]
+    if (input?.length >= LIVE.length) for (let i = 0; i < LIVE.length; i++) if (!this.locked[i]) this.live[LIVE[i]] = input[i][0]
     const v = this.live
     const per = CONTROL / sampleRate
     const mod = this.mod.fill(0)
@@ -309,7 +314,7 @@ class WaveVoice extends AudioWorkletProcessor {
     for (let i = 1; i <= 4; i++) mod[p[`m${i}dst`]] += sources[p[`m${i}src`]] * v[`m${i}amt`]
     this.lastMod12 = mod[11] * 4
     this.pitch = this.o.pitch + (this.pitch - this.o.pitch) * this.glide
-    const pitch = this.pitch + this.penv * p.penv + mod[1] * 24
+    const pitch = this.pitch + this.bend + this.penv * p.penv + mod[1] * 24
     const hz = 440 * Math.pow(2, (pitch - 69) / 12)
     const at = (semi, cents) => (hz * Math.pow(2, semi / 12 + cents / 1200)) / this.rate
     this.incA = at(p.semiA, p.fineA)
@@ -353,8 +358,9 @@ class WaveVoice extends AudioWorkletProcessor {
     this[name + '2'] = ((i + 1) * table.mips + mip) * SIZE
     this[name + 'x'] = at - i
   }
-  process(inputs, outputs, { gate }) {
+  process(inputs, outputs, { gate, bend }) {
     const [L, R] = outputs[0]
+    this.bend = bend[0]
     if (this.done) return false
     if (currentFrame + L.length <= this.start) return true
     const p = this.p
@@ -488,8 +494,9 @@ class KickVoice extends AudioWorkletProcessor {
       }
     }
   }
-  process(_, outputs, { gate }) {
+  process(_, outputs, { gate, bend }) {
     const [L, R] = outputs[0]
+    const bent = Math.pow(2, bend[0] / 12)
     if (this.done) return false
     if (currentFrame + L.length <= this.start) return true
     const p = this.p
@@ -506,7 +513,7 @@ class KickVoice extends AudioWorkletProcessor {
         const t = this.t
         const e1 = Math.exp(-Math.pow(t / p.fall, p.curve))
         const semis = p.sweep * e1 + p.bend * Math.exp(-t / p.bendT)
-        const f = p.freq * this.tune * Math.pow(2, semis / 12)
+        const f = p.freq * this.tune * bent * Math.pow(2, semis / 12)
         this.phase += f * dt
         const s = Math.sin(TAU * this.phase)
         const env = t < p.hold ? 1 : Math.exp((-4.6 * (t - p.hold)) / p.decay)
@@ -573,8 +580,9 @@ class GrainVoice extends AudioWorkletProcessor {
     this.env = new Env(o.a, o.d, o.s, o.r, sampleRate)
     this.cut = 1
   }
-  process(_, outputs, { gate }) {
+  process(_, outputs, { gate, bend }) {
     const [L, R] = outputs[0]
+    const bent = Math.pow(2, bend[0] / 12)
     const o = this.o
     if (this.done || !this.data) return false
     if (currentFrame + L.length <= this.start) return true
@@ -592,7 +600,7 @@ class GrainVoice extends AudioWorkletProcessor {
         const jitter = this.rnd() * o.spray * 0.25 * this.data.rate
         const at = Math.max(o.begin, Math.min(o.end, this.pos + jitter))
         const pan = ((this.rnd() * o.width + 1) * Math.PI) / 4
-        this.grains.push({ at, n: 0, size, rate: o.rate * step * direction, l: Math.cos(pan) * Math.SQRT2, r: Math.sin(pan) * Math.SQRT2 })
+        this.grains.push({ at, n: 0, size, rate: o.rate * bent * step * direction, l: Math.cos(pan) * Math.SQRT2, r: Math.sin(pan) * Math.SQRT2 })
       }
       this.pos += o.speed * step * direction
       const over = o.reverse ? this.pos < o.begin : this.pos > o.end

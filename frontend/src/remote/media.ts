@@ -26,7 +26,7 @@ export async function audioMedia(sounds: { name: string; buffer: AudioBuffer }[]
 }
 
 /** A spectrogram over a waveform, with bars and frequencies marked: how a sound looks to someone who can't hear it. */
-export async function picture(name: string, buffer: AudioBuffer, startBar: number, barSeconds: number): Promise<Media> {
+export async function picture(name: string, buffer: AudioBuffer, startBar: number, barSeconds: number, unit = 'bar'): Promise<Media> {
   const { frames } = await import('../lib/fft')
   const W = 900
   const TOP = 24
@@ -88,7 +88,7 @@ export async function picture(name: string, buffer: AudioBuffer, startBar: numbe
     g.fillStyle = '#ffffff50'
     g.fillRect(x, TOP, 1, SPEC + WAVE)
     g.fillStyle = '#ddd'
-    g.fillText(`bar ${Math.round((startBar + b) * 100) / 100}`, x + 3, 15)
+    g.fillText(unit === 'bar' ? `bar ${Math.round((startBar + b) * 100) / 100}` : `${b} s`, x + 3, 15)
   }
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((x) => (x ? resolve(x) : reject(new Error('No picture'))), 'image/jpeg', 0.8))
   return { kind: 'image', name: `${name}.jpg`, mime: 'image/jpeg', data: await toBase64(blob) }
